@@ -42,6 +42,9 @@ export const GET = route(async (request) => {
     if (params.get('chat') === '1') {
         return json({ messages: await tutor.chatHistory(user.id) });
     }
+    if (params.get('video')) {
+        return json(await tutor.lessonVideo(user.id, params.get('video')));
+    }
     if (params.get('lesson')) {
         return json(await tutor.lesson(user.id, params.get('lesson'), { teacher: isTeacher(user) && params.get('teacher') === '1' }));
     }
