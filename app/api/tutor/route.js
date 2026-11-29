@@ -1,12 +1,16 @@
 import { NextResponse } from 'next/server';
 import { productionTutor } from 'lib/tutor/service';
+import { PRESET_SUBJECTS } from 'lib/tutor/subjects';
 import { consumeLimit } from 'lib/pilot/auth';
 import { HttpError, readJson, requireUser, route } from 'lib/pilot/http';
 
 export const dynamic = 'force-dynamic';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const GENERATE_PER_DAY = 10;
+// Daily caps per student on AI-backed actions. TUTOR_DAILY_LIMIT overrides both (for testing).
+const DAILY_CAP = Number(process.env.TUTOR_DAILY_LIMIT) || null;
+const GENERATE_PER_DAY = DAILY_CAP ?? 10;
+const PLAN_PER_DAY = DAILY_CAP ?? 20;
 
 const json = (value) => NextResponse.json(value, { headers: { 'cache-control': 'no-store' } });
 
@@ -14,6 +18,11 @@ const json = (value) => NextResponse.json(value, { headers: { 'cache-control': '
 function isTeacher(user) {
     const list = (process.env.TUTOR_TEACHER_EMAILS ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
     return Boolean(user?.email) && list.includes(String(user.email).toLowerCase());
+}
+
+async function limited(bucket, limit, message, user) {
+    const allowed = await consumeLimit(`${bucket}:${user.id}`, { limit, windowMs: DAY_MS });
+    if (!allowed) throw new HttpError(message, 429);
 }
 
 export const GET = route(async (request) => {
@@ -32,10 +41,13 @@ export const GET = route(async (request) => {
     if (params.get('lesson')) {
         return json(await tutor.lesson(user.id, params.get('lesson'), { teacher: isTeacher(user) && params.get('teacher') === '1' }));
     }
-    if (params.get('grade') && params.get('subject')) {
-        return json(await tutor.curriculum(user.id, Number(params.get('grade')), params.get('subject')));
-    }
-    return json({ grades: await tutor.gradeOverview(), teacher: isTeacher(user) });
+    // Start page: the student's track (null until a grade and subjects are chosen).
+    return json({
+        track: await tutor.currentTrack(user.id),
+        presets: PRESET_SUBJECTS,
+        teacher: isTeacher(user),
+        aiEnabled: await tutor.aiEnabled()
+    });
 });
 
 export const POST = route(async (request) => {
@@ -53,11 +65,17 @@ export const POST = route(async (request) => {
             return json(await tutor.testItems(user.id, body.conceptId));
         case 'test-submit':
             return json(await tutor.submitTest(user.id, body.conceptId, body.kind, body.answers ?? []));
-        case 'generate': {
-            const allowed = await consumeLimit(`tutor-gen:${user.id}`, { limit: GENERATE_PER_DAY, windowMs: DAY_MS });
-            if (!allowed) throw new HttpError('הגעתם למכסת יצירת השיעורים להיום.', 429);
-            return json(await tutor.generate(user.id, { grade: Number(body.grade), subject: body.subject, topic: body.topic }));
+        case 'plan': {
+            await limited('tutor-plan', PLAN_PER_DAY, 'הגעתם למכסת בניית המסלולים להיום.', user);
+            return json(await tutor.savePlan(user.id, { grade: Number(body.grade), subjects: body.subjects }));
         }
+        case 'open-track-lesson': {
+            await limited('tutor-gen', GENERATE_PER_DAY, 'הגעתם למכסת יצירת השיעורים להיום.', user);
+            return json(await tutor.openTrackLesson(user.id, { subjectId: body.subjectId, unitId: body.unitId, index: body.index }));
+        }
+        case 'generate':
+            await limited('tutor-gen', GENERATE_PER_DAY, 'הגעתם למכסת יצירת השיעורים להיום.', user);
+            return json(await tutor.generate(user.id, { grade: Number(body.grade), subject: body.subject, subjectLabel: body.subjectLabel, topic: body.topic }));
         default:
             throw new HttpError('פעולה לא מוכרת.', 400);
     }

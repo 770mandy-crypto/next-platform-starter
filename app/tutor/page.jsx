@@ -3,7 +3,6 @@
 import { useEffect, useState } from 'react';
 
 const GRADE_NAMES = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ז׳', 'ח׳', 'ט׳', 'י׳', 'י״א', 'י״ב'];
-const SUBJECTS = [['math', 'מתמטיקה'], ['hebrew', 'עברית'], ['english', 'אנגלית'], ['science', 'מדעים']];
 const STATUS = {
     new: ['חדש', 'bg-slate-700 text-slate-200'],
     learning: ['בתרגול', 'bg-amber-500/15 text-amber-300'],
@@ -254,120 +253,193 @@ function LessonPage({ lessonId, onBack, teacherAllowed }) {
     );
 }
 
-export default function TutorPage() {
-    const [data, setData] = useState(null);
-    const [grade, setGrade] = useState(null);
-    const [subject, setSubject] = useState(null);
-    const [curriculum, setCurriculum] = useState(null);
-    const [lessonId, setLessonId] = useState(null);
-    const [topic, setTopic] = useState('');
+
+// Keyframes for the page. Kept here so the page is self-contained.
+const MOTION = `
+@keyframes tutor-rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes tutor-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes tutor-pop { 0% { transform: scale(.92); opacity: 0; } 60% { transform: scale(1.03); } 100% { transform: scale(1); opacity: 1; } }
+@keyframes tutor-shake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+@keyframes tutor-glow { 0%,100% { box-shadow: 0 0 0 0 rgba(52,211,153,.0); } 50% { box-shadow: 0 0 0 6px rgba(52,211,153,.18); } }
+.tutor-rise { animation: tutor-rise .45s ease-out both; }
+.tutor-fade { animation: tutor-fade .35s ease-out both; }
+.tutor-pop { animation: tutor-pop .35s ease-out both; }
+.tutor-shake { animation: tutor-shake .35s ease-in-out; }
+.tutor-glow { animation: tutor-glow 2.4s ease-in-out infinite; }
+.tutor-choice { transition: transform .15s ease, border-color .2s ease, background-color .2s ease; }
+.tutor-choice:hover:not(:disabled) { transform: translateY(-1px); }
+.tutor-choice:active:not(:disabled) { transform: scale(.985); }
+.tutor-bar { transition: width .9s cubic-bezier(.22,.8,.3,1); }
+@media (prefers-reduced-motion: reduce) { .tutor-rise, .tutor-fade, .tutor-pop, .tutor-shake, .tutor-glow { animation: none; } .tutor-bar, .tutor-choice { transition: none; } }
+`;
+
+function Onboarding({ presets, aiEnabled, initial, onSaved }) {
+    const [grade, setGrade] = useState(initial?.grade ?? null);
+    const [chosen, setChosen] = useState(initial?.subjects?.map((s) => s.label) ?? []);
+    const [custom, setCustom] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(null);
 
-    useEffect(() => { api('/api/tutor').then(setData).catch((e) => setError(e.message)); }, []);
-    useEffect(() => {
-        if (!grade || !subject) return;
-        setCurriculum(null);
-        api(`/api/tutor?grade=${grade}&subject=${subject}`).then(setCurriculum).catch((e) => setError(e.message));
-    }, [grade, subject]);
+    const toggle = (label) => setChosen((c) => (c.includes(label) ? c.filter((x) => x !== label) : c.length < 6 ? [...c, label] : c));
+    const addCustom = () => {
+        const text = custom.trim();
+        if (!text) return;
+        if (!chosen.includes(text) && chosen.length < 6) setChosen([...chosen, text]);
+        setCustom('');
+    };
 
-    async function generate(event) {
-        event.preventDefault();
+    async function build() {
         setBusy(true); setError(null);
         try {
-            const d = await api('/api/tutor', { action: 'generate', grade, subject, topic });
-            setLessonId(d.id);
+            const d = await api('/api/tutor', { action: 'plan', grade, subjects: chosen });
+            onSaved(d);
         } catch (e) { setError(e.message); } finally { setBusy(false); }
     }
 
-    const crumbs = [
-        grade && <button key="g" type="button" onClick={() => { setGrade(null); setSubject(null); setLessonId(null); }} className="underline">כיתה {GRADE_NAMES[grade - 1]}</button>,
-        subject && <button key="s" type="button" onClick={() => { setSubject(null); setLessonId(null); }} className="underline">{SUBJECTS.find(([id]) => id === subject)[1]}</button>
-    ].filter(Boolean);
+    return (
+        <section className="tutor-rise space-y-8">
+            <div>
+                <h2 className="text-xl font-bold">באיזו כיתה אתם?</h2>
+                <div className="mt-3 grid grid-cols-4 sm:grid-cols-6 gap-2">
+                    {GRADE_NAMES.map((name, i) => (
+                        <button key={i} type="button" onClick={() => setGrade(i + 1)}
+                            className={`tutor-choice rounded-lg border px-2 py-3 font-semibold ${grade === i + 1 ? 'border-sky-400 bg-sky-500/15 text-sky-200' : 'border-slate-700 hover:border-sky-500'}`}>
+                            {name}
+                        </button>
+                    ))}
+                </div>
+            </div>
+
+            <div className="space-y-3">
+                <h2 className="text-xl font-bold">מה לומדים? (עד 6)</h2>
+                <div className="flex flex-wrap gap-2">
+                    {presets.map((p) => {
+                        const on = chosen.includes(p.label);
+                        return (
+                            <button key={p.id} type="button" onClick={() => toggle(p.label)} aria-pressed={on}
+                                className={`tutor-choice rounded-full border px-4 py-1.5 text-sm ${on ? 'border-emerald-400 bg-emerald-500/15 text-emerald-200 tutor-pop' : 'border-slate-700 hover:border-sky-500'}`}>
+                                {on ? '✓ ' : ''}{p.label}
+                            </button>
+                        );
+                    })}
+                    {chosen.filter((l) => !presets.some((p) => p.label === l)).map((l) => (
+                        <button key={l} type="button" onClick={() => toggle(l)} className="tutor-pop rounded-full border border-emerald-400 bg-emerald-500/15 px-4 py-1.5 text-sm text-emerald-200">
+                            ✓ {l} ✕
+                        </button>
+                    ))}
+                </div>
+                <form onSubmit={(e) => { e.preventDefault(); addCustom(); }} className="flex gap-2">
+                    <input value={custom} onChange={(e) => setCustom(e.target.value)} maxLength={40} placeholder="מקצוע אחר, למשל: פרקי אבות"
+                        className="flex-1 rounded-lg bg-slate-900 border border-slate-700 px-3 py-2" />
+                    <button type="submit" disabled={!custom.trim() || chosen.length >= 6} className="rounded-lg border border-slate-600 px-4 py-2 text-sm disabled:opacity-40">הוספה</button>
+                </form>
+            </div>
+
+            <div className="space-y-2">
+                <button type="button" disabled={busy || !grade || chosen.length === 0} onClick={build}
+                    className="tutor-choice rounded-lg bg-sky-600 px-6 py-3 font-semibold disabled:opacity-40">
+                    {busy ? 'בונה את המסלול שלכם...' : 'בנו לי מסלול'}
+                </button>
+                {!aiEnabled && <p className="text-xs text-slate-400">בלי חיבור ל-AI יוצגו רק השיעורים שכבר נכתבו לכיתה ולמקצוע.</p>}
+                {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
+            </div>
+        </section>
+    );
+}
+
+function SubjectCard({ subject, index, onOpen }) {
+    const pct = Math.round(subject.progress * 100);
+    return (
+        <article className="tutor-rise rounded-2xl border border-slate-800 bg-slate-900/60 p-5 space-y-4" style={{ animationDelay: `${index * 90}ms` }}>
+            <div className="flex items-center justify-between gap-3">
+                <h3 className="text-lg font-bold">{subject.label}</h3>
+                <span className="text-sm text-slate-400">{subject.mastered} / {subject.total} שיעורים שלטתם בהם</span>
+            </div>
+            <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                <div className="tutor-bar h-full rounded-full bg-gradient-to-l from-emerald-400 to-sky-500" style={{ width: `${Math.max(pct, 2)}%` }} />
+            </div>
+            {subject.needsAi && (
+                <p className="rounded-lg bg-amber-500/10 text-amber-200 px-3 py-2 text-sm">
+                    עדיין אין שיעורים מוכנים למקצוע הזה לכיתה הזו. כדי שהמערכת תתכנן אותו, צריך להפעיל יצירה עם AI.
+                </p>
+            )}
+            {subject.planError && <p className="rounded-lg bg-rose-500/10 text-rose-200 px-3 py-2 text-sm">{subject.planError}</p>}
+            {subject.units.map((unit) => (
+                <div key={unit.id} className="space-y-2">
+                    <h4 className="text-sm font-semibold text-slate-300">{unit.title}</h4>
+                    <ul className="grid gap-2">
+                        {unit.lessons.map((lesson, li) => (
+                            <li key={`${unit.id}-${li}`}>
+                                <button type="button" onClick={() => onOpen(subject.id, unit.id, li)}
+                                    className="tutor-choice w-full flex items-center justify-between rounded-lg border border-slate-800 px-3 py-2.5 text-start hover:border-sky-500 hover:-translate-y-px">
+                                    <span>{lesson.title ?? lesson.topic}</span>
+                                    <span className="flex items-center gap-2">
+                                        {lesson.kind === 'ai' && !lesson.ready && <span className="text-xs text-slate-400">ייכתב כשנפתח</span>}
+                                        <Pill status={lesson.status} />
+                                    </span>
+                                </button>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            ))}
+        </article>
+    );
+}
+
+export default function TutorPage() {
+    const [data, setData] = useState(null);
+    const [error, setError] = useState(null);
+    const [editing, setEditing] = useState(false);
+    const [lessonId, setLessonId] = useState(null);
+    const [opening, setOpening] = useState(false);
+
+    const load = () => api('/api/tutor').then(setData).catch((e) => setError(e.message));
+    useEffect(() => { load(); }, []);
+
+    async function openLesson(subjectId, unitId, index) {
+        setOpening(true); setError(null);
+        try {
+            const d = await api('/api/tutor', { action: 'open-track-lesson', subjectId, unitId, index });
+            setLessonId(d.id);
+        } catch (e) { setError(e.message); } finally { setOpening(false); }
+    }
+
+    const track = data?.track;
+    const showOnboarding = data && (!track || editing);
 
     return (
         <main className="mx-auto max-w-3xl px-4 py-10 space-y-6">
-            <header>
+            <style>{MOTION}</style>
+            <header className="tutor-fade">
                 <h1 className="text-2xl font-bold">המורה האישי</h1>
-                <nav className="mt-2 flex flex-wrap items-center gap-2 text-sm text-slate-400">
-                    <button type="button" onClick={() => { setGrade(null); setSubject(null); setLessonId(null); }} className="underline">כל הכיתות</button>
-                    {crumbs.map((c, i) => <span key={i} className="flex items-center gap-2">/ {c}</span>)}
-                </nav>
+                {track && !lessonId && (
+                    <p className="mt-1 text-slate-400">המסלול שלכם לכיתה {GRADE_NAMES[track.grade - 1]}. לוחצים על שיעור כדי להתחיל.</p>
+                )}
             </header>
 
-            {error && <p role="alert" className="rounded-lg bg-rose-500/15 text-rose-300 px-4 py-2 text-sm">{error}</p>}
+            {error && <p role="alert" className="tutor-shake rounded-lg bg-rose-500/15 text-rose-300 px-4 py-2 text-sm">{error}</p>}
+            {!data && !error && <p className="text-slate-400">טוען...</p>}
 
-            {!grade && data && (
-                <section className="grid grid-cols-3 sm:grid-cols-4 gap-3">
-                    {data.grades.map((g) => (
-                        <button key={g.grade} type="button" onClick={() => setGrade(g.grade)}
-                            className="rounded-xl border border-slate-700 p-4 text-center hover:border-sky-500">
-                            <span className="block text-2xl font-bold">{GRADE_NAMES[g.grade - 1]}</span>
-                            <span className="block text-xs text-slate-400 mt-1">{g.lessons ? `${g.lessons} שיעורים` : 'ליצירה עם AI'}</span>
-                        </button>
-                    ))}
-                </section>
+            {showOnboarding && (
+                <Onboarding presets={data.presets} aiEnabled={data.aiEnabled} initial={track}
+                    onSaved={(d) => { setData({ ...data, track: d }); setEditing(false); }} />
             )}
 
-            {grade && !subject && (
-                <section className="grid gap-3 sm:grid-cols-2">
-                    {SUBJECTS.map(([id, label]) => (
-                        <button key={id} type="button" onClick={() => setSubject(id)} className="rounded-xl border border-slate-700 p-5 text-start hover:border-sky-500">
-                            <span className="text-lg font-semibold">{label}</span>
-                        </button>
-                    ))}
-                </section>
-            )}
-
-            {grade && subject && !lessonId && (
-                <section className="space-y-6">
-                    {!curriculum && <p className="text-slate-400">טוען...</p>}
-                    {curriculum?.units.map((u) => (
-                        <div key={u.id} className="space-y-2">
-                            <h2 className="font-semibold">{u.title}</h2>
-                            <ul className="grid gap-2">
-                                {u.lessons.map((l) => (
-                                    <li key={l.id}>
-                                        <button type="button" onClick={() => setLessonId(l.id)} className="w-full flex items-center justify-between rounded-lg border border-slate-800 p-3 text-start hover:border-sky-500">
-                                            <span>{l.title}</span><Pill status={l.status} />
-                                        </button>
-                                    </li>
-                                ))}
-                            </ul>
-                        </div>
-                    ))}
-                    {curriculum?.generated.length > 0 && (
-                        <div className="space-y-2">
-                            <h2 className="font-semibold">נוצר עם AI</h2>
-                            <ul className="grid gap-2">
-                                {curriculum.generated.map((l) => (
-                                    <li key={l.id}>
-                                        <button type="button" onClick={() => setLessonId(l.id)} className="w-full flex items-center justify-between rounded-lg border border-slate-800 p-3 text-start hover:border-sky-500">
-                                            <span>{l.title}</span><Pill status={l.status} />
-                                        </button>
-                                    </li>
-                                ))}
-                            </ul>
-                        </div>
-                    )}
-                    {curriculum && (
-                        <form onSubmit={generate} className="rounded-xl border border-dashed border-slate-600 p-4 space-y-3">
-                            <p className="font-semibold">צרו שיעור חדש עם AI</p>
-                            <p className="text-sm text-slate-400">כתבו נושא. המערכת תכין שיעור, שקפים ומבחן, ותבדוק שכל טעות מוגדרת לפני שהשיעור נשמר.</p>
-                            <div className="flex gap-2">
-                                <input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="למשל: חיבור עם העברה עד 100" maxLength={120}
-                                    className="flex-1 rounded-lg bg-slate-900 border border-slate-700 px-3 py-2" />
-                                <button type="submit" disabled={busy || topic.trim().length < 3} className="rounded-lg bg-sky-600 px-4 py-2 font-medium disabled:opacity-40">
-                                    {busy ? 'יוצר...' : 'צרו'}
-                                </button>
-                            </div>
-                        </form>
-                    )}
-                </section>
+            {track && !editing && !lessonId && (
+                <>
+                    <div className="flex flex-wrap items-center gap-3">
+                        <button type="button" onClick={() => setEditing(true)} className="text-sm underline text-slate-400">שינוי כיתה או מקצועות</button>
+                        {opening && <span className="text-sm text-sky-300 tutor-fade">פותח שיעור...</span>}
+                    </div>
+                    <div className="space-y-4">
+                        {track.subjects.map((s, i) => <SubjectCard key={s.id} subject={s} index={i} onOpen={openLesson} />)}
+                    </div>
+                </>
             )}
 
             {lessonId && (
-                <LessonPage lessonId={lessonId} teacherAllowed={Boolean(data?.teacher)} onBack={() => setLessonId(null)} />
+                <LessonPage lessonId={lessonId} teacherAllowed={Boolean(data?.teacher)} onBack={() => { setLessonId(null); load(); }} />
             )}
         </main>
     );
