@@ -11,6 +11,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const DAILY_CAP = Number(process.env.TUTOR_DAILY_LIMIT) || null;
 const GENERATE_PER_DAY = DAILY_CAP ?? 10;
 const PLAN_PER_DAY = DAILY_CAP ?? 20;
+const CHAT_PER_DAY = DAILY_CAP ?? 200;
 
 const json = (value) => NextResponse.json(value, { headers: { 'cache-control': 'no-store' } });
 
@@ -38,6 +39,9 @@ export const GET = route(async (request) => {
     const user = await requireUser(request);
     const tutor = await productionTutor();
 
+    if (params.get('chat') === '1') {
+        return json({ messages: await tutor.chatHistory(user.id) });
+    }
     if (params.get('lesson')) {
         return json(await tutor.lesson(user.id, params.get('lesson'), { teacher: isTeacher(user) && params.get('teacher') === '1' }));
     }
@@ -67,7 +71,11 @@ export const POST = route(async (request) => {
             return json(await tutor.submitTest(user.id, body.conceptId, body.kind, body.answers ?? []));
         case 'plan': {
             await limited('tutor-plan', PLAN_PER_DAY, 'הגעתם למכסת בניית המסלולים להיום.', user);
-            return json(await tutor.savePlan(user.id, { grade: Number(body.grade), subjects: body.subjects }));
+            return json(await tutor.savePlan(user.id, { grade: Number(body.grade), subjects: body.subjects, notes: body.notes }));
+        }
+        case 'chat': {
+            await limited('tutor-chat', CHAT_PER_DAY, 'הגעתם למכסת ההודעות להיום.', user);
+            return json(await tutor.chatSend(user.id, body.message));
         }
         case 'open-track-lesson': {
             await limited('tutor-gen', GENERATE_PER_DAY, 'הגעתם למכסת יצירת השיעורים להיום.', user);

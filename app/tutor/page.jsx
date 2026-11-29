@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 const GRADE_NAMES = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ז׳', 'ח׳', 'ט׳', 'י׳', 'י״א', 'י״ב'];
 const STATUS = {
@@ -277,6 +277,7 @@ function Onboarding({ presets, aiEnabled, initial, onSaved }) {
     const [grade, setGrade] = useState(initial?.grade ?? null);
     const [chosen, setChosen] = useState(initial?.subjects?.map((s) => s.label) ?? []);
     const [custom, setCustom] = useState('');
+    const [notes, setNotes] = useState(initial?.notes ?? '');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(null);
 
@@ -291,7 +292,7 @@ function Onboarding({ presets, aiEnabled, initial, onSaved }) {
     async function build() {
         setBusy(true); setError(null);
         try {
-            const d = await api('/api/tutor', { action: 'plan', grade, subjects: chosen });
+            const d = await api('/api/tutor', { action: 'plan', grade, subjects: chosen, notes });
             onSaved(d);
         } catch (e) { setError(e.message); } finally { setBusy(false); }
     }
@@ -333,6 +334,14 @@ function Onboarding({ presets, aiEnabled, initial, onSaved }) {
                         className="flex-1 rounded-lg bg-slate-900 border border-slate-700 px-3 py-2" />
                     <button type="submit" disabled={!custom.trim() || chosen.length >= 6} className="rounded-lg border border-slate-600 px-4 py-2 text-sm disabled:opacity-40">הוספה</button>
                 </form>
+            </div>
+
+            <div className="space-y-3">
+                <h2 className="text-xl font-bold">ספרו לי על החומר שלכם <span className="text-sm font-normal text-slate-400">(לא חובה)</span></h2>
+                <p className="text-sm text-slate-400">שיעורי בית, ספר שאתם קוראים, מה המורה אמר השבוע. המורה הפרטי ילמד את זה וישתמש בזה בשיחה.</p>
+                <textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} rows={4}
+                    placeholder="למשל: לומד את מסכת ברכות, פרק ראשון. יש מבחן בשברים ביום חמישי."
+                    className="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 leading-relaxed" />
             </div>
 
             <div className="space-y-2">
@@ -387,12 +396,78 @@ function SubjectCard({ subject, index, onOpen }) {
     );
 }
 
+// Private chat with the AI teacher. The teacher knows the student's grade,
+// subjects, and notes, and it leads with questions rather than answers.
+function Chat({ aiEnabled }) {
+    const [messages, setMessages] = useState(null);
+    const [text, setText] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState(null);
+    const endRef = useRef(null);
+
+    useEffect(() => {
+        api('/api/tutor?chat=1').then((d) => setMessages(d.messages)).catch((e) => setError(e.message));
+    }, []);
+    useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [messages, busy]);
+
+    async function send(event) {
+        event.preventDefault();
+        const message = text.trim();
+        if (!message || busy) return;
+        setBusy(true); setError(null);
+        setMessages((m) => [...(m ?? []), { role: 'user', content: message, at: new Date().toISOString(), pending: true }]);
+        setText('');
+        try {
+            const d = await api('/api/tutor', { action: 'chat', message });
+            setMessages(d.messages);
+        } catch (e) {
+            setError(e.message);
+            setMessages((m) => m.filter((x) => !x.pending));
+            setText(message);
+        } finally { setBusy(false); }
+    }
+
+    return (
+        <section className="tutor-rise flex flex-col gap-4">
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 min-h-[320px] max-h-[60vh] overflow-y-auto space-y-3">
+                {messages === null && !error && <p className="text-slate-400">טוען את השיחה...</p>}
+                {messages?.length === 0 && (
+                    <p className="text-slate-400 leading-relaxed">
+                        שלום! אני המורה הפרטי שלכם. שאלו אותי על כל דבר מהחומר שלכם, או ספרו לי מה קשה. אני לא אתן את התשובה מיד, אבל אעזור לכם להגיע אליה.
+                    </p>
+                )}
+                {messages?.map((m, i) => (
+                    <div key={i} className={`tutor-pop flex ${m.role === 'user' ? 'justify-start' : 'justify-end'}`}>
+                        <p className={`max-w-[85%] rounded-2xl px-4 py-2.5 leading-relaxed whitespace-pre-wrap ${m.role === 'user' ? 'bg-sky-600/30 text-sky-50' : 'bg-slate-800 text-slate-100'} ${m.pending ? 'opacity-60' : ''}`}>
+                            {m.content}
+                        </p>
+                    </div>
+                ))}
+                {busy && (
+                    <div className="flex justify-end">
+                        <p className="rounded-2xl bg-slate-800 px-4 py-2.5 text-slate-400 animate-pulse">המורה חושב...</p>
+                    </div>
+                )}
+                <div ref={endRef} />
+            </div>
+            {!aiEnabled && <p className="text-xs text-amber-300">הצ׳אט דורש הגדרת מפתח AI בשרת.</p>}
+            <form onSubmit={send} className="flex gap-2">
+                <input value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} placeholder="שאלו את המורה..."
+                    className="flex-1 rounded-full bg-slate-900 border border-slate-700 px-4 py-2.5 focus:border-sky-500 outline-none" />
+                <button type="submit" disabled={busy || !text.trim()} className="tutor-choice rounded-full bg-sky-600 px-5 py-2.5 font-medium disabled:opacity-40">שליחה</button>
+            </form>
+            {error && <p role="alert" className="tutor-shake text-sm text-rose-300">{error}</p>}
+        </section>
+    );
+}
+
 export default function TutorPage() {
     const [data, setData] = useState(null);
     const [error, setError] = useState(null);
     const [editing, setEditing] = useState(false);
     const [lessonId, setLessonId] = useState(null);
     const [opening, setOpening] = useState(false);
+    const [view, setView] = useState('track');
 
     const load = () => api('/api/tutor').then(setData).catch((e) => setError(e.message));
     useEffect(() => { load(); }, []);
@@ -428,13 +503,22 @@ export default function TutorPage() {
 
             {track && !editing && !lessonId && (
                 <>
-                    <div className="flex flex-wrap items-center gap-3">
-                        <button type="button" onClick={() => setEditing(true)} className="text-sm underline text-slate-400">שינוי כיתה או מקצועות</button>
-                        {opening && <span className="text-sm text-sky-300 tutor-fade">פותח שיעור...</span>}
-                    </div>
-                    <div className="space-y-4">
-                        {track.subjects.map((s, i) => <SubjectCard key={s.id} subject={s} index={i} onOpen={openLesson} />)}
-                    </div>
+                    <nav className="flex items-center gap-2 border-b border-slate-800">
+                        {[['track', 'המסלול שלי'], ['chat', 'שיחה עם המורה']].map(([id, label]) => (
+                            <button key={id} type="button" onClick={() => setView(id)}
+                                className={`px-4 py-2 text-sm ${view === id ? 'border-b-2 border-sky-400 text-sky-300' : 'text-slate-400'}`}>{label}</button>
+                        ))}
+                        <button type="button" onClick={() => setEditing(true)} className="ms-auto text-sm underline text-slate-400">שינוי כיתה או מקצועות</button>
+                    </nav>
+                    {view === 'track' && (
+                        <>
+                            {opening && <p className="text-sm text-sky-300 tutor-fade">פותח שיעור...</p>}
+                            <div className="space-y-4">
+                                {track.subjects.map((s, i) => <SubjectCard key={s.id} subject={s} index={i} onOpen={openLesson} />)}
+                            </div>
+                        </>
+                    )}
+                    {view === 'chat' && <Chat aiEnabled={Boolean(data?.aiEnabled)} />}
                 </>
             )}
 
