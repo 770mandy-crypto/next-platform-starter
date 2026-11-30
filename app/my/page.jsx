@@ -1,0 +1,179 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+
+// My list: tasks, reminders with a time, and shopping. Shopping items can look
+// up the cheapest current price. Signed-in people only; the data is theirs.
+
+const KIND_LABEL = { task: 'משימות', reminder: 'תזכורות', shop: 'קניות' };
+const PLACEHOLDER = { task: 'מה צריך לעשות?', reminder: 'על מה להזכיר?', shop: 'מה לקנות? (למשל: מטען מקורי לאייפון 15)' };
+
+const fmtWhen = (ms) => new Date(ms).toLocaleString('he-IL', { weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
+const nowLocalInput = () => {
+    const d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000);
+    return d.toISOString().slice(0, 16);
+};
+
+async function api(body) {
+    const res = await fetch('/api/my', {
+        method: body ? 'POST' : 'GET',
+        headers: { 'content-type': 'application/json' },
+        body: body ? JSON.stringify(body) : undefined,
+        credentials: 'same-origin'
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw Object.assign(new Error(data.error || 'שגיאה'), { status: res.status });
+    return data;
+}
+
+export default function MyPage() {
+    const [items, setItems] = useState(null);
+    const [priceOk, setPriceOk] = useState(true);
+    const [kind, setKind] = useState('task');
+    const [text, setText] = useState('');
+    const [dueAt, setDueAt] = useState(nowLocalInput());
+    const [busy, setBusy] = useState(null);
+    const [error, setError] = useState('');
+    const [needsLogin, setNeedsLogin] = useState(false);
+
+    const load = useCallback(async () => {
+        try {
+            const data = await api();
+            setItems(data.items);
+            setPriceOk(data.priceConfigured);
+        } catch (e) {
+            if (e.status === 401) setNeedsLogin(true);
+            else setError(e.message);
+        }
+    }, []);
+
+    useEffect(() => {
+        load();
+    }, [load]);
+
+    async function run(label, body) {
+        setBusy(label);
+        setError('');
+        try {
+            return await api(body);
+        } catch (e) {
+            setError(e.message);
+            return null;
+        } finally {
+            setBusy(null);
+        }
+    }
+
+    async function add(e) {
+        e.preventDefault();
+        const data = await run('add', { action: 'add', kind, text, dueAt: kind === 'reminder' ? new Date(dueAt).toISOString() : undefined });
+        if (data) {
+            setText('');
+            await load();
+        }
+    }
+
+    async function toggle(item) {
+        if (await run('done', { action: 'done', id: item.id, done: !item.done })) await load();
+    }
+
+    async function remove(item) {
+        if (await run('delete', { action: 'delete', id: item.id })) await load();
+    }
+
+    async function findPrice(item) {
+        const data = await run('price', { action: 'price', id: item.id });
+        if (!data) return;
+        if (data.notFound) setError(`לא מצאתי מחיר אמין ל"${item.text}". נסו לנסח אחרת.`);
+        await load();
+    }
+
+    if (needsLogin) {
+        return (
+            <main className="mx-auto max-w-xl p-6 text-center" dir="rtl">
+                <p className="mb-4">כדי לראות את הרשימה שלך צריך להתחבר.</p>
+                <a className="underline" href="/pilot">להתחברות</a>
+            </main>
+        );
+    }
+
+    const groups = Object.fromEntries(Object.keys(KIND_LABEL).map((k) => [k, []]));
+    for (const item of items ?? []) groups[item.kind]?.push(item);
+
+    return (
+        <main className="mx-auto max-w-xl space-y-6 p-4 pb-16" dir="rtl">
+            <h1 className="text-2xl font-bold">הרשימה שלי</h1>
+
+            <form onSubmit={add} className="space-y-2 rounded-xl border p-3">
+                <div className="flex gap-2">
+                    {Object.entries(KIND_LABEL).map(([k, label]) => (
+                        <button
+                            key={k}
+                            type="button"
+                            onClick={() => setKind(k)}
+                            className={`rounded-full px-3 py-1 text-sm ${kind === k ? 'bg-slate-900 text-white' : 'bg-slate-100'}`}
+                        >
+                            {label}
+                        </button>
+                    ))}
+                </div>
+                <input
+                    value={text}
+                    onChange={(e) => setText(e.target.value)}
+                    placeholder={PLACEHOLDER[kind]}
+                    maxLength={300}
+                    className="w-full rounded-lg border p-2"
+                />
+                {kind === 'reminder' && (
+                    <input type="datetime-local" value={dueAt} onChange={(e) => setDueAt(e.target.value)} className="w-full rounded-lg border p-2" />
+                )}
+                <button disabled={busy !== null || !text.trim()} className="w-full rounded-lg bg-slate-900 p-2 text-white disabled:opacity-50">
+                    {busy === 'add' ? 'מוסיף…' : 'הוספה'}
+                </button>
+            </form>
+
+            {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-700">{error}</p>}
+            {items === null && !error && <p className="text-slate-500">טוען…</p>}
+
+            {Object.entries(KIND_LABEL).map(([k, label]) =>
+                groups[k].length ? (
+                    <section key={k} className="space-y-2">
+                        <h2 className="font-semibold">{label}</h2>
+                        <ul className="space-y-2">
+                            {groups[k].map((item) => (
+                                <li key={item.id} className="rounded-lg border p-3">
+                                    <div className="flex items-start gap-3">
+                                        <input type="checkbox" checked={item.done} onChange={() => toggle(item)} className="mt-1 h-5 w-5" aria-label="סומן כבוצע" />
+                                        <div className="flex-1">
+                                            <p className={item.done ? 'text-slate-400 line-through' : ''}>{item.text}</p>
+                                            {item.dueAt && <p className="text-sm text-slate-500">{fmtWhen(item.dueAt)}</p>}
+                                            {item.price && (
+                                                <p className="text-sm">
+                                                    הכי זול שמצאתי: <strong>₪{item.price.price}</strong> ב{item.price.store}
+                                                    {item.price.note ? ` · ${item.price.note}` : ''}{' '}
+                                                    <a className="underline" href={item.price.url} target="_blank" rel="noopener noreferrer">לדף המוצר</a>
+                                                </p>
+                                            )}
+                                        </div>
+                                        <button onClick={() => remove(item)} className="text-sm text-slate-400" aria-label="מחיקה">✕</button>
+                                    </div>
+                                    {item.kind === 'shop' && !item.done && (
+                                        <button
+                                            onClick={() => findPrice(item)}
+                                            disabled={!priceOk || busy !== null}
+                                            className="mt-2 rounded-lg border px-3 py-1 text-sm disabled:opacity-50"
+                                        >
+                                            {busy === 'price' ? 'מחפש…' : 'מצא את המחיר הכי זול'}
+                                        </button>
+                                    )}
+                                </li>
+                            ))}
+                        </ul>
+                    </section>
+                ) : null
+            )}
+
+            {items && items.length === 0 && <p className="text-center text-slate-500">הרשימה ריקה. מתחילים עם משימה או קנייה.</p>}
+        </main>
+    );
+}
