@@ -79,7 +79,9 @@ export default function MyPage() {
     // While the page is open, reminders that are due get a browser notification
     // (once each). Closed pages get nothing; background push needs a service worker.
     const [notifyOn, setNotifyOn] = useState(false);
+    const [canAsk, setCanAsk] = useState(false); // read after mount only, so server and browser render the same
     useEffect(() => {
+        setCanAsk(typeof Notification !== 'undefined' && Notification.permission !== 'denied');
         setNotifyOn(typeof Notification !== 'undefined' && Notification.permission === 'granted');
         const check = () => {
             if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
@@ -194,7 +196,7 @@ export default function MyPage() {
         <main className="mx-auto max-w-xl space-y-6 p-4 pb-16" dir="rtl">
             <h1 className="text-2xl font-bold">הרשימה שלי</h1>
 
-            {!notifyOn && typeof Notification !== 'undefined' && Notification.permission !== 'denied' && (
+            {!notifyOn && canAsk && (
                 <button onClick={enableNotifications} className="w-full rounded-lg border p-2 text-sm">
                     🔔 הפעל התראות לתזכורות
                 </button>

@@ -1,6 +1,6 @@
 // Lets the list be installed to the phone's home screen like an app.
 export const metadata = {
-    title: 'הרשימה שלי',
+    title: { absolute: 'הרשימה שלי' },
     manifest: '/my-manifest.webmanifest',
     appleWebApp: { capable: true, title: 'הרשימה שלי', statusBarStyle: 'default' }
 };
