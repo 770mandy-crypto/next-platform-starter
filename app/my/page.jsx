@@ -25,6 +25,11 @@ function writeSeen(set) {
     }
 }
 
+function urlBase64ToBytes(base64) {
+    const padded = base64.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(base64.length / 4) * 4, '=');
+    return Uint8Array.from(atob(padded), (c) => c.charCodeAt(0));
+}
+
 const fmtWhen = (ms) => new Date(ms).toLocaleString('he-IL', { weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
 const nowLocalInput = () => {
     const d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000);
@@ -32,7 +37,8 @@ const nowLocalInput = () => {
 };
 
 async function api(body) {
-    const res = await fetch('/api/my', {
+    const url = body?.action === 'chat' ? '/api/my/chat' : '/api/my';
+    const res = await fetch(url, {
         method: body ? 'POST' : 'GET',
         headers: { 'content-type': 'application/json' },
         body: body ? JSON.stringify(body) : undefined,
@@ -52,6 +58,8 @@ export default function MyPage() {
     const [busy, setBusy] = useState(null);
     const [error, setError] = useState('');
     const [needsLogin, setNeedsLogin] = useState(false);
+    const [chat, setChat] = useState([]);
+    const [chatText, setChatText] = useState('');
 
     const load = useCallback(async () => {
         try {
@@ -89,10 +97,48 @@ export default function MyPage() {
         return () => clearInterval(timer);
     }, [items]);
 
+    // Asks for permission, then subscribes this browser to background pushes
+    // (works with the page closed) when the server has push configured.
     async function enableNotifications() {
         if (typeof Notification === 'undefined') return setError('הדפדפן הזה לא תומך בהתראות.');
         const permission = await Notification.requestPermission();
         setNotifyOn(permission === 'granted');
+        if (permission !== 'granted' || !('serviceWorker' in navigator) || !('PushManager' in window)) return;
+        try {
+            const setup = await fetch('/api/my/push', { credentials: 'same-origin' }).then((r) => r.json());
+            if (!setup.configured) return;
+            const reg = await navigator.serviceWorker.register('/my-sw.js');
+            await navigator.serviceWorker.ready;
+            const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToBytes(setup.publicKey) }));
+            await fetch('/api/my/push', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ subscription: sub.toJSON() }),
+                credentials: 'same-origin'
+            });
+        } catch {
+            setError('לא הצלחתי להפעיל התראות ברקע. התזכורות יופיעו כשהעמוד פתוח.');
+        }
+    }
+
+    // Chat with the assistant, which can change the list through its tools.
+    async function send(e) {
+        e.preventDefault();
+        const message = chatText.trim();
+        if (!message || busy) return;
+        const history = chat.slice(-20);
+        setChat((c) => [...c, { role: 'user', text: message }]);
+        setChatText('');
+        setBusy('chat');
+        try {
+            const data = await api({ action: 'chat', message, history });
+            setChat((c) => [...c, { role: 'assistant', text: data.reply }]);
+            await load();
+        } catch (err) {
+            setChat((c) => [...c, { role: 'assistant', text: err.message }]);
+        } finally {
+            setBusy(null);
+        }
     }
 
     async function run(label, body) {
@@ -222,6 +268,25 @@ export default function MyPage() {
                     </section>
                 ) : null
             )}
+
+
+            <section className="space-y-2 rounded-xl border p-3">
+                <h2 className="font-semibold">שיחה עם העוזר</h2>
+                <p className="text-sm text-slate-500">למשל: "תוסיף לקניות מתנה לאמא ותמצא את המחיר הכי זול", או "תזכיר לי מחר ב-9 לשלם ארנונה".</p>
+                {chat.length > 0 && (
+                    <div className="max-h-80 space-y-2 overflow-y-auto">
+                        {chat.map((m, i) => (
+                            <p key={i} className={`rounded-lg p-2 text-sm ${m.role === 'user' ? 'bg-slate-100' : 'bg-blue-50'}`}>{m.text}</p>
+                        ))}
+                    </div>
+                )}
+                <form onSubmit={send} className="flex gap-2">
+                    <input value={chatText} onChange={(e) => setChatText(e.target.value)} maxLength={2000} placeholder="כתבו לעוזר…" className="flex-1 rounded-lg border p-2" />
+                    <button disabled={busy !== null || !chatText.trim()} className="rounded-lg bg-slate-900 px-4 text-white disabled:opacity-50">
+                        {busy === 'chat' ? '…' : 'שלח'}
+                    </button>
+                </form>
+            </section>
 
             {items && items.length === 0 && <p className="text-center text-slate-500">הרשימה ריקה. מתחילים עם משימה או קנייה.</p>}
         </main>
