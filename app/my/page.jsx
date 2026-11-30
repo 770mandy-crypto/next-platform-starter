@@ -8,6 +8,23 @@ import { useCallback, useEffect, useState } from 'react';
 const KIND_LABEL = { task: 'משימות', reminder: 'תזכורות', shop: 'קניות' };
 const PLACEHOLDER = { task: 'מה צריך לעשות?', reminder: 'על מה להזכיר?', shop: 'מה לקנות? (למשל: מטען מקורי לאייפון 15)' };
 
+// Ids of reminders already announced, kept per browser so one is shown once.
+const SEEN_KEY = 'my-notified';
+function readSeen() {
+    try {
+        return new Set(JSON.parse(localStorage.getItem(SEEN_KEY) || '[]'));
+    } catch {
+        return new Set();
+    }
+}
+function writeSeen(set) {
+    try {
+        localStorage.setItem(SEEN_KEY, JSON.stringify([...set].slice(-500)));
+    } catch {
+        /* storage unavailable: a reminder may repeat in this session, which is harmless */
+    }
+}
+
 const fmtWhen = (ms) => new Date(ms).toLocaleString('he-IL', { weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
 const nowLocalInput = () => {
     const d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000);
@@ -50,6 +67,33 @@ export default function MyPage() {
     useEffect(() => {
         load();
     }, [load]);
+
+    // While the page is open, reminders that are due get a browser notification
+    // (once each). Closed pages get nothing; background push needs a service worker.
+    const [notifyOn, setNotifyOn] = useState(false);
+    useEffect(() => {
+        setNotifyOn(typeof Notification !== 'undefined' && Notification.permission === 'granted');
+        const check = () => {
+            if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+            const seen = readSeen();
+            const now = Date.now();
+            for (const item of items ?? []) {
+                if (item.kind !== 'reminder' || item.done || !item.dueAt || item.dueAt > now || seen.has(item.id)) continue;
+                new Notification('תזכורת', { body: item.text, tag: item.id });
+                seen.add(item.id);
+            }
+            writeSeen(seen);
+        };
+        check();
+        const timer = setInterval(check, 30_000);
+        return () => clearInterval(timer);
+    }, [items]);
+
+    async function enableNotifications() {
+        if (typeof Notification === 'undefined') return setError('הדפדפן הזה לא תומך בהתראות.');
+        const permission = await Notification.requestPermission();
+        setNotifyOn(permission === 'granted');
+    }
 
     async function run(label, body) {
         setBusy(label);
@@ -103,6 +147,12 @@ export default function MyPage() {
     return (
         <main className="mx-auto max-w-xl space-y-6 p-4 pb-16" dir="rtl">
             <h1 className="text-2xl font-bold">הרשימה שלי</h1>
+
+            {!notifyOn && typeof Notification !== 'undefined' && Notification.permission !== 'denied' && (
+                <button onClick={enableNotifications} className="w-full rounded-lg border p-2 text-sm">
+                    🔔 הפעל התראות לתזכורות
+                </button>
+            )}
 
             <form onSubmit={add} className="space-y-2 rounded-xl border p-3">
                 <div className="flex gap-2">
