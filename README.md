@@ -2,6 +2,8 @@
 
 > **🎬 AI Studio (סטודיו AI)** — one chat that drives the leading AI media services: video generation (Veo, Kling, Hailuo), images (FLUX), music, dubbing into other languages and voice-over (ElevenLabs), and cloud editing (Shotstack). Open `/studio`. Details: [AI Studio](#ai-studio-studio) below.
 
+> **🛋️ מלך הגירבוץ** — a browser game about lounging on the couch: scratch for points, run from the police, sneak, brawl, manage your life, and hang out in a shared living room with a world leaderboard. Open `/girbutz`. Optional: `ANTHROPIC_API_KEY` enables the commentator's lines; the scores and saves use Netlify Blobs.
+
 > **🧭 Maslul AI (מסלול)** — an MVP of an AI that leads a user from goal → plan → execution → result, with approval before any external action. Open `/pilot`. Full Hebrew guide, screenshots and roadmap: [docs/MASLUL.md](docs/MASLUL.md).
 
 # Next.js on Netlify Platform Starter
