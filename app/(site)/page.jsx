@@ -30,6 +30,23 @@ export default function Page() {
                     Read the Docs
                 </Link>
             </section>
+            <section className="flex flex-col gap-4">
+                <h2>משחקים</h2>
+                <ul className="grid gap-3 sm:grid-cols-2">
+                    <li>
+                        <Link href="/game" className="btn w-full">עיר הניאון</Link>
+                    </li>
+                    <li>
+                        <Link href="/game2" className="btn w-full">תופסים כוכבים</Link>
+                    </li>
+                    <li>
+                        <Link href="/game3" className="btn w-full">נחש הממתקים</Link>
+                    </li>
+                    <li>
+                        <Link href="/game4" className="btn w-full">נחש תלת-ממדי</Link>
+                    </li>
+                </ul>
+            </section>
             {!!ctx && (
                 <section className="flex flex-col gap-4">
                     <Markdown content={contextExplainer} />
