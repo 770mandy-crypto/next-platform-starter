@@ -36,8 +36,8 @@ export async function GET(request) {
     const expected = process.env.WEDDING_ADMIN_KEY;
     if (!expected) return NextResponse.json({ error: 'לא נמצא.' }, { status: 404 });
 
-    // The admin page sends the key in a header; ?key= still works for a quick look.
-    const given = request.headers.get('x-admin-key') ?? new URL(request.url).searchParams.get('key') ?? '';
+    // Header only: a key in the URL would end up in browser history and logs.
+    const given = request.headers.get('x-admin-key') ?? '';
     if (!timingSafeEqual(sha(given), sha(expected))) {
         return NextResponse.json({ error: 'אין הרשאה.' }, { status: 401 });
     }

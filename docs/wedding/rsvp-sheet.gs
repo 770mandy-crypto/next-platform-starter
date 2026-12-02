@@ -30,8 +30,11 @@ function doPost(e) {
 // before the sheet was connected. Rewrites the sheet's rows from the site.
 function backfillFromSite() {
     const props = PropertiesService.getScriptProperties();
-    const url = `${props.getProperty('SITE_URL')}/api/wedding/rsvp?key=${encodeURIComponent(props.getProperty('ADMIN_KEY'))}`;
-    const response = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+    const url = `${props.getProperty('SITE_URL')}/api/wedding/rsvp`;
+    const response = UrlFetchApp.fetch(url, {
+        headers: { 'x-admin-key': props.getProperty('ADMIN_KEY') },
+        muteHttpExceptions: true
+    });
     if (response.getResponseCode() !== 200) {
         throw new Error(`Site answered ${response.getResponseCode()}: check SITE_URL and ADMIN_KEY`);
     }
