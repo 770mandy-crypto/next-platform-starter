@@ -1,4 +1,10 @@
+/* Light only, also for the page background around it (see layout.jsx). */
+:root:has(.wedding-root) {
+    color-scheme: only light;
+}
+
 .wedding-root {
+    color-scheme: only light;
     min-height: 100vh;
     background: #efe3cb;
     color: #3b2a1a;
