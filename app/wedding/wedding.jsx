@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { VENUE_ADDRESS, wazeLink } from 'lib/wedding/venue.js';
+import { createMusic } from './effects/music.js';
 
 // The design image carries the title, families, date and button artwork, so
 // the page is that image with clickable areas placed over the four buttons.
@@ -9,6 +10,10 @@ import { VENUE_ADDRESS, wazeLink } from 'lib/wedding/venue.js';
 //
 // Gallery, details and RSVP open in a dialog over the image. Location opens
 // Waze straight away.
+//
+// On the way in, scrolling reveals the image in the order it reads: the
+// title first, then the families and date, then the buttons. Gold sparkles
+// (three.js) drift over the page, and the Canon plays from the first tap.
 
 const GUEST_OPTIONS = Array.from({ length: 10 }, (_, i) => i + 1);
 
@@ -186,9 +191,114 @@ const ACTIONS = [
     { id: 'location', label: 'מיקום האירוע', className: 'hit-location' }
 ];
 
+// Horizontal bands of the image, top to bottom, as % of its height:
+// title and rings, families and date, buttons and rings.
+const BANDS = [
+    [0, 34],
+    [34, 58],
+    [58, 100]
+];
+const BAND_START = [0, 0.27, 0.54]; // scroll progress where each band begins
+const BAND_LENGTH = 0.26;
+
+const clamp01 = (x) => Math.min(1, Math.max(0, x));
+
 export default function Wedding() {
     const [open, setOpen] = useState(null);
+    const [ready, setReady] = useState(false); // all bands shown: buttons work
+    const [playing, setPlaying] = useState(false);
+    const introRef = useRef(null);
+    const baseRef = useRef(null);
+    const bandRefs = useRef([]);
+    const hintRef = useRef(null);
+    const sparkRef = useRef(null);
+    const musicRef = useRef(null);
+    const mutedRef = useRef(false);
+
     const close = () => setOpen(null);
+
+    // Scroll reveal.
+    useEffect(() => {
+        const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (reduce) introRef.current.classList.add('no-motion');
+
+        let frame = 0;
+        function update() {
+            frame = 0;
+            const intro = introRef.current;
+            const rect = intro.getBoundingClientRect();
+            const travel = intro.offsetHeight - window.innerHeight;
+            const p = reduce || travel <= 0 ? 1 : clamp01(-rect.top / travel);
+
+            bandRefs.current.forEach((el, i) => {
+                const r = clamp01((p - BAND_START[i]) / BAND_LENGTH);
+                el.style.opacity = r;
+                el.style.transform = `translateY(${(1 - r) * 36}px) scale(${0.97 + 0.03 * r})`;
+            });
+            const sharp = clamp01((p - 0.78) / 0.14);
+            baseRef.current.style.filter = `blur(${(1 - sharp) * 8}px) brightness(${0.4 + 0.6 * sharp}) saturate(${0.7 + 0.3 * sharp})`;
+            hintRef.current.style.opacity = 1 - clamp01(p / 0.08);
+            setReady(p >= 0.8);
+        }
+        const onScroll = () => {
+            if (!frame) frame = requestAnimationFrame(update);
+        };
+        update();
+        window.addEventListener('scroll', onScroll, { passive: true });
+        window.addEventListener('resize', onScroll);
+        return () => {
+            cancelAnimationFrame(frame);
+            window.removeEventListener('scroll', onScroll);
+            window.removeEventListener('resize', onScroll);
+        };
+    }, []);
+
+    // three.js sparkles, loaded only in the browser and skipped for reduced motion.
+    useEffect(() => {
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        let stop = null;
+        let cancelled = false;
+        import('./effects/sparkles.js')
+            .then(({ startSparkles }) => {
+                if (!cancelled) stop = startSparkles(sparkRef.current);
+            })
+            .catch(() => {}); // no WebGL: the page works without sparkles
+        return () => {
+            cancelled = true;
+            stop?.();
+        };
+    }, []);
+
+    // Music: browsers allow sound only after a tap or key, so the first one
+    // starts it (unless the guest turned it off with the button).
+    useEffect(() => {
+        const music = (musicRef.current = createMusic());
+        const first = () => {
+            if (!mutedRef.current && !music.playing) {
+                music.start().then(() => setPlaying(true), () => {});
+            }
+        };
+        window.addEventListener('pointerdown', first, { once: true });
+        window.addEventListener('keydown', first, { once: true });
+        return () => {
+            window.removeEventListener('pointerdown', first);
+            window.removeEventListener('keydown', first);
+            music.close();
+        };
+    }, []);
+
+    function toggleMusic(event) {
+        event.stopPropagation();
+        const music = musicRef.current;
+        if (music.playing) {
+            music.stop();
+            mutedRef.current = true;
+            setPlaying(false);
+        } else {
+            mutedRef.current = false;
+            music.start().then(() => setPlaying(true), () => {});
+        }
+    }
 
     function choose(id) {
         if (id === 'location') {
@@ -203,18 +313,51 @@ export default function Wedding() {
 
     return (
         <main className="wedding">
-            <section className="stage">
-                <h1 className="visually-hidden">החתונה של לוי צרבינסקי ופראדי רוט</h1>
-                <img className="stage-image" src="/wedding/bg.png" alt="" width="1672" height="941" />
-                {ACTIONS.map(({ id, label, className }) => (
-                    <button
-                        key={id}
-                        type="button"
-                        className={`hit ${className}`}
-                        aria-label={label}
-                        onClick={() => choose(id)}
-                    />
-                ))}
+            <canvas ref={sparkRef} className="sparkles" aria-hidden="true" />
+
+            <button
+                type="button"
+                className="music"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={toggleMusic}
+                aria-pressed={playing}
+                aria-label={playing ? 'השתקת המנגינה' : 'הפעלת מנגינה'}
+            >
+                <span aria-hidden="true">{playing ? '♫' : '♪'}</span>
+                <span className="music-label">{playing ? 'מנגינה פועלת' : 'הפעלת מנגינה'}</span>
+            </button>
+
+            <section className="intro" ref={introRef}>
+                <div className="pin">
+                    <div className={ready ? 'stage stage-ready' : 'stage'}>
+                        <h1 className="visually-hidden">החתונה של לוי צרבינסקי ופראדי רוט</h1>
+                        <img ref={baseRef} className="layer base" src="/wedding/bg.png" alt="" width="1672" height="941" />
+                        {BANDS.map(([top, bottom], i) => (
+                            <img
+                                key={i}
+                                ref={(el) => (bandRefs.current[i] = el)}
+                                className="layer band"
+                                src="/wedding/bg.png"
+                                alt=""
+                                style={{ clipPath: `inset(${top}% 0 ${100 - bottom}% 0)`, opacity: 0 }}
+                            />
+                        ))}
+                        {ACTIONS.map(({ id, label, className }) => (
+                            <button
+                                key={id}
+                                type="button"
+                                className={`hit ${className}`}
+                                aria-label={label}
+                                tabIndex={ready ? 0 : -1}
+                                onClick={() => choose(id)}
+                            />
+                        ))}
+                    </div>
+                    <p className="hint" ref={hintRef} aria-hidden="true">
+                        גללו למטה
+                        <span className="hint-arrow">↓</span>
+                    </p>
+                </div>
             </section>
 
             {open && <Dialog kind={open} onClose={close} />}
