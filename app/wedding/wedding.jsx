@@ -1,17 +1,14 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { VENUE_ADDRESS, wazeLink } from 'lib/wedding/venue.js';
 
 // The design image carries the title, families, date and button artwork, so
 // the page is that image with clickable areas placed over the four buttons.
 // Positions are percentages of the image's own size (1672 x 941).
-const ACTIONS = [
-    { id: 'gallery', label: 'גלריה', className: 'hit-gallery' },
-    { id: 'details', label: 'פרטי האירוע', className: 'hit-details' },
-    { id: 'rsvp', label: 'אישור הגעה', className: 'hit-rsvp' },
-    { id: 'location', label: 'מיקום האירוע', className: 'hit-location' }
-];
+//
+// Gallery, details and RSVP open in a dialog over the image. Location opens
+// Waze straight away.
 
 const GUEST_OPTIONS = Array.from({ length: 10 }, (_, i) => i + 1);
 
@@ -65,6 +62,7 @@ function RsvpForm() {
                     onChange={(e) => setName(e.target.value)}
                     placeholder="השם שלכם"
                     required
+                    autoFocus
                 />
             </label>
 
@@ -92,7 +90,7 @@ function RsvpForm() {
 
             {attending === true && (
                 <label className="field">
-                    <span>כמה מגיעים? (כולל אתכם)</span>
+                    <span>כמה מקומות? (כולל אתכם)</span>
                     <select value={guests} onChange={(e) => setGuests(e.target.value)}>
                         {GUEST_OPTIONS.map((n) => (
                             <option key={n} value={n}>
@@ -113,83 +111,99 @@ function RsvpForm() {
     );
 }
 
-// ---------- Panels shown under the image ----------
+// ---------- Dialog ----------
 
-function Panel({ tab }) {
-    if (tab === 'gallery') {
-        return (
-            <section className="panel" aria-label="גלריה">
-                <h2>גלריה</h2>
-                <div className="gallery-grid">
-                    {Array.from({ length: 6 }, (_, i) => (
-                        <div key={i} className="gallery-tile" />
-                    ))}
-                </div>
-                <p className="muted">התמונות יתווספו בקרוב.</p>
-            </section>
-        );
-    }
-    if (tab === 'details') {
-        return (
-            <section className="panel" aria-label="פרטי האירוע">
-                <h2>פרטי האירוע</h2>
-                <dl className="details">
-                    <div>
-                        <dt>תאריך</dt>
-                        <dd>ט״ז שבט</dd>
-                    </div>
-                    <div>
-                        <dt>שעה</dt>
-                        <dd>תעודכן בהמשך</dd>
-                    </div>
-                </dl>
-            </section>
-        );
-    }
-    if (tab === 'location') {
-        return (
-            <section className="panel" aria-label="מיקום האירוע">
-                <h2>מיקום האירוע</h2>
-                {VENUE_ADDRESS ? (
+const DIALOG_TITLES = {
+    rsvp: 'אישור הגעה',
+    gallery: 'גלריה',
+    details: 'פרטי האירוע'
+};
+
+function Dialog({ kind, onClose }) {
+    useEffect(() => {
+        const onKey = (e) => {
+            if (e.key === 'Escape') onClose();
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [onClose]);
+
+    return (
+        <div className="backdrop" onClick={onClose}>
+            <section
+                className="dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="dialog-title"
+                onClick={(e) => e.stopPropagation()}
+            >
+                <button type="button" className="close" onClick={onClose} aria-label="סגירה">
+                    ×
+                </button>
+                <h2 id="dialog-title">{DIALOG_TITLES[kind]}</h2>
+
+                {kind === 'rsvp' && (
                     <>
-                        <p className="muted">{VENUE_ADDRESS}</p>
-                        <p className="muted">
-                            <a className="waze-link" href={wazeLink(VENUE_ADDRESS)} target="_blank" rel="noopener">
-                                ניווט ב-Waze
-                            </a>
-                        </p>
+                        <p className="muted">נא לאשר הגעה עד התאריך שייקבע בהמשך.</p>
+                        <RsvpForm />
                     </>
-                ) : (
-                    <p className="muted">הכתובת תעודכן בהמשך.</p>
+                )}
+
+                {kind === 'gallery' && (
+                    <>
+                        <div className="gallery-grid">
+                            {Array.from({ length: 6 }, (_, i) => (
+                                <div key={i} className="gallery-tile" />
+                            ))}
+                        </div>
+                        <p className="muted">התמונות יתווספו בקרוב.</p>
+                    </>
+                )}
+
+                {kind === 'details' && (
+                    <dl className="details">
+                        <div>
+                            <dt>תאריך</dt>
+                            <dd>ט״ז שבט</dd>
+                        </div>
+                        <div>
+                            <dt>שעה</dt>
+                            <dd>תעודכן בהמשך</dd>
+                        </div>
+                    </dl>
                 )}
             </section>
-        );
-    }
-    return (
-        <section className="panel" aria-label="אישור הגעה">
-            <h2>אישור הגעה</h2>
-            <p className="muted">נא לאשר הגעה עד התאריך שייקבע בהמשך.</p>
-            <RsvpForm />
-        </section>
+        </div>
     );
 }
 
 // ---------- Page ----------
 
+const ACTIONS = [
+    { id: 'gallery', label: 'גלריה', className: 'hit-gallery' },
+    { id: 'details', label: 'פרטי האירוע', className: 'hit-details' },
+    { id: 'rsvp', label: 'אישור הגעה', className: 'hit-rsvp' },
+    { id: 'location', label: 'מיקום האירוע', className: 'hit-location' }
+];
+
 export default function Wedding() {
-    const [tab, setTab] = useState('rsvp');
+    const [open, setOpen] = useState(null);
+    const close = () => setOpen(null);
 
     function choose(id) {
-        // The location button goes straight to Waze once the address is known.
-        if (id === 'location' && VENUE_ADDRESS) {
-            window.open(wazeLink(VENUE_ADDRESS), '_blank', 'noopener');
+        if (id === 'location') {
+            // Opens the Waze app straight away. The venue is the destination
+            // once VENUE_ADDRESS is set; until then Waze opens without one.
+            const url = VENUE_ADDRESS ? wazeLink(VENUE_ADDRESS) : 'https://waze.com/ul';
+            window.open(url, '_blank', 'noopener');
+            return;
         }
-        setTab(id);
+        setOpen(id);
     }
 
     return (
         <main className="wedding">
-            <section className="stage" aria-label="דף החתונה">
+            <section className="stage">
                 <h1 className="visually-hidden">החתונה של לוי צרבינסקי ופראדי רוט</h1>
                 <img className="stage-image" src="/wedding/bg.png" alt="" width="1672" height="941" />
                 {ACTIONS.map(({ id, label, className }) => (
@@ -198,15 +212,12 @@ export default function Wedding() {
                         type="button"
                         className={`hit ${className}`}
                         aria-label={label}
-                        aria-pressed={tab === id}
                         onClick={() => choose(id)}
                     />
                 ))}
             </section>
 
-            <div className="panel-area">
-                <Panel tab={tab} />
-            </div>
+            {open && <Dialog kind={open} onClose={close} />}
         </main>
     );
 }
