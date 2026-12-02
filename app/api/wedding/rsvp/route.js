@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { listRsvps, saveRsvp, summarize, validateRsvp } from 'lib/wedding/rsvp.js';
+import { publishToSheet } from 'lib/wedding/sheet.js';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,6 +19,7 @@ export async function POST(request) {
 
     try {
         const record = await saveRsvp(value);
+        await publishToSheet(record);
         return NextResponse.json({ ok: true, rsvp: record }, { status: 201 });
     } catch (err) {
         console.error('[wedding] could not save RSVP', err);
