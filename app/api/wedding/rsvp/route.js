@@ -27,7 +27,8 @@ export async function POST(request) {
     }
 }
 
-// The host reads the list with GET /api/wedding/rsvp?key=<WEDDING_ADMIN_KEY>.
+// The host reads the list at /wedding/admin, which calls GET with the
+// x-admin-key header set to WEDDING_ADMIN_KEY.
 // Without that environment variable set, the endpoint does not exist publicly.
 const sha = (text) => createHash('sha256').update(text).digest();
 
@@ -35,7 +36,8 @@ export async function GET(request) {
     const expected = process.env.WEDDING_ADMIN_KEY;
     if (!expected) return NextResponse.json({ error: 'לא נמצא.' }, { status: 404 });
 
-    const given = new URL(request.url).searchParams.get('key') ?? '';
+    // The admin page sends the key in a header; ?key= still works for a quick look.
+    const given = request.headers.get('x-admin-key') ?? new URL(request.url).searchParams.get('key') ?? '';
     if (!timingSafeEqual(sha(given), sha(expected))) {
         return NextResponse.json({ error: 'אין הרשאה.' }, { status: 401 });
     }
