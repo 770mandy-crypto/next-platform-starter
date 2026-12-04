@@ -1,0 +1,12 @@
+{
+  "name": "הרשימה שלי",
+  "short_name": "הרשימה שלי",
+  "lang": "he",
+  "dir": "rtl",
+  "start_url": "/my",
+  "scope": "/my",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f172a",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
