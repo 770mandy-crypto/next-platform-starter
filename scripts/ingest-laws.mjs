@@ -2,7 +2,7 @@
 // Downloads the statutes listed in docs/law-corpus/sources.json and updates the manifest.
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { ingest } from '../lib/law-corpus/ingest.js';
+import { ingest, ingestLocal } from '../lib/law-corpus/ingest.js';
 
 const root = path.resolve(import.meta.dirname, '..', 'docs', 'law-corpus');
 const manifestPath = path.join(root, 'sources.json');
@@ -14,6 +14,10 @@ const fetchText = async (url) => {
     return response.text();
 };
 
-const report = await ingest({ manifest, textsDir: path.join(root, 'texts'), fetchText });
+const textsDir = path.join(root, 'texts');
+// --local: use texts placed by hand in texts/<id>.txt instead of downloading.
+const report = process.argv.includes('--local')
+    ? await ingestLocal({ manifest, textsDir })
+    : await ingest({ manifest, textsDir, fetchText });
 await fs.writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
 for (const line of report) console.log(line.ok ? `fetched  ${line.id}` : `pending  ${line.id}: ${line.reason}`);
