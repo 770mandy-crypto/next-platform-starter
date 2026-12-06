@@ -1,30 +1,51 @@
-import { NextResponse } from 'next/server';
-import { runCreator } from 'lib/creator/pipeline';
+import { after, NextResponse } from 'next/server';
+import { consumeLimit } from 'lib/pilot/auth';
+import { clientIp } from 'lib/pilot/http';
+import { createCreatorJob, getCreatorJob, runCreatorJob } from 'lib/creator/jobs';
 
 export const dynamic = 'force-dynamic';
 
 const MAX_DESCRIPTION_CHARS = 1000;
+// Each build can make several paid model calls, so it is limited per address per day.
+const DAILY_LIMIT = () => Number(process.env.CREATOR_DAILY_LIMIT) || 5;
 
-// Builds and checks a product from a plain-language description. Everything
-// runs in-process and deterministically; the response says whether the checks
-// passed, so the page never claims a product works without that.
+const fail = (message, status) => NextResponse.json({ error: message }, { status });
+
+// Starts a build. Answers at once with a job id; the page polls GET for the result.
 export async function POST(request) {
     let body;
     try {
         body = await request.json();
     } catch {
-        return NextResponse.json({ error: 'הבקשה לא תקינה.' }, { status: 400 });
+        return fail('הבקשה לא תקינה.', 400);
     }
     const description = typeof body?.description === 'string' ? body.description.trim() : '';
-    if (!description) return NextResponse.json({ error: 'תארו את המוצר במילים כלשהן.' }, { status: 400 });
-    if (description.length > MAX_DESCRIPTION_CHARS) {
-        return NextResponse.json({ error: `התיאור ארוך מדי (עד ${MAX_DESCRIPTION_CHARS} תווים).` }, { status: 413 });
-    }
+    if (!description) return fail('תארו את המוצר במילים כלשהן.', 400);
+    if (description.length > MAX_DESCRIPTION_CHARS) return fail(`התיאור ארוך מדי (עד ${MAX_DESCRIPTION_CHARS} תווים).`, 413);
+
     try {
-        const result = await runCreator({ description });
-        return NextResponse.json(result);
+        if (!(await consumeLimit(`creator:${clientIp(request)}`, { limit: DAILY_LIMIT(), windowMs: 24 * 60 * 60_000 }))) {
+            return fail('הגעתם למכסת הבניות היומית. אפשר לנסות שוב מחר.', 429);
+        }
     } catch (error) {
-        console.error('Creator failed:', error);
-        return NextResponse.json({ error: 'הבנייה נכשלה. נסו שוב.' }, { status: 500 });
+        console.error('Creator rate limit unavailable:', error);
+        return fail('השירות לא זמין כרגע. נסו שוב בעוד כמה דקות.', 503);
     }
+
+    try {
+        const job = await createCreatorJob(description);
+        after(() => runCreatorJob(job.id));
+        return NextResponse.json({ id: job.id, status: job.status }, { status: 202 });
+    } catch (error) {
+        console.error('Creator job could not be created:', error);
+        return fail('הבנייה נכשלה. נסו שוב.', 500);
+    }
+}
+
+// Reads a job: its status, and the result once it has finished.
+export async function GET(request) {
+    const id = new URL(request.url).searchParams.get('id');
+    const job = await getCreatorJob(id);
+    if (!job) return fail('לא נמצאה בנייה כזו.', 404);
+    return NextResponse.json(job);
 }

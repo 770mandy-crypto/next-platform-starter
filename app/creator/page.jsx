@@ -24,15 +24,29 @@ export default function CreatorPage() {
                 headers: { 'content-type': 'application/json' },
                 body: JSON.stringify({ description }),
             });
-            const data = await res.json();
-            if (!res.ok) throw new Error(data.error || 'הבנייה נכשלה.');
-            setResult(data);
-            setOpenFile(Object.keys(data.files)[0] || '');
+            const started = await res.json();
+            if (!res.ok) throw new Error(started.error || 'הבנייה נכשלה.');
+            const job = await waitForJob(started.id);
+            if (job.status === 'error') throw new Error(job.error);
+            setResult(job.result);
+            setOpenFile(Object.keys(job.result.files)[0] || '');
         } catch (err) {
             setError(err.message);
         } finally {
             setBusy(false);
         }
+    }
+
+    // Polls the job until it has finished; a build can take a few minutes.
+    async function waitForJob(id) {
+        for (let tries = 0; tries < 300; tries += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 2000));
+            const res = await fetch(`/api/creator?id=${encodeURIComponent(id)}`);
+            const job = await res.json();
+            if (!res.ok) throw new Error(job.error || 'הבנייה נכשלה.');
+            if (job.status === 'passed' || job.status === 'failed' || job.status === 'error') return job;
+        }
+        throw new Error('הבנייה לוקחת יותר מדי זמן. נסו שוב מאוחר יותר.');
     }
 
     return (
@@ -54,7 +68,7 @@ export default function CreatorPage() {
                         <button type="button" key={example} onClick={() => setDescription(example)}>{example}</button>
                     ))}
                 </div>
-                <button type="submit" disabled={busy || !description.trim()}>{busy ? 'בונה…' : 'בנה מערכת'}</button>
+                <button type="submit" disabled={busy || !description.trim()}>{busy ? 'בונה… (זה יכול לקחת כמה דקות)' : 'בנה מערכת'}</button>
             </form>
 
             {error && <p style={{ color: '#a00' }}>{error}</p>}
