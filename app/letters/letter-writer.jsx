@@ -11,6 +11,9 @@ const EXAMPLES = {
     refund: 'הזמנתי ספה באינטרנט לפני 5 ימים ועוד לא סופקה. אני רוצה לבטל את העסקה ולקבל את כל הכסף בחזרה.'
 };
 
+// The server's message when the session is missing or expired (see lib/letters/route).
+const SIGNED_OUT = 'צריך להתחבר כדי להמשיך.';
+
 const blankSender = { name: '', id: '', address: '', phone: '', email: '' };
 
 function loadSender() {
@@ -63,7 +66,16 @@ export function LetterWriter({ kinds }) {
     const [progress, setProgress] = useState({ searches: 0, sources: [], writing: false });
     const [letter, setLetter] = useState(null);
     const [error, setError] = useState(null);
+    // undefined: checking the session; null: signed out; otherwise the account.
+    const [user, setUser] = useState(undefined);
     const abort = useRef(null);
+
+    useEffect(() => {
+        fetch('/api/pilot/auth/me')
+            .then((r) => r.json())
+            .then((data) => setUser(data.user ?? null))
+            .catch(() => setUser(null));
+    }, []);
 
     useEffect(() => {
         setSender(loadSender());
@@ -111,10 +123,17 @@ export function LetterWriter({ kinds }) {
             setPhase('done');
         } catch (err) {
             if (err.name === 'AbortError') return setPhase('form');
+            if (err.message === SIGNED_OUT) {
+                setUser(null);
+                return setPhase('form');
+            }
             setError(err.message);
             setPhase('form');
         }
     }
+
+    if (user === undefined) return <p className="p-10 text-center text-slate-500">טוען…</p>;
+    if (user === null) return <SignIn onSignedIn={setUser} />;
 
     if (phase === 'done' && letter) {
         return <Result letter={letter} sender={sender} onBack={() => setPhase('form')} />;
@@ -128,6 +147,11 @@ export function LetterWriter({ kinds }) {
                     מספרים מה קרה. הסוכן בודק ברשת מה הזכויות שלכם ולמי פונים, וכותב מכתב מנומק שאפשר לערוך, להדפיס או לשמור כ-PDF.
                 </p>
             </section>
+
+            <p className="mb-4 flex items-center justify-between text-sm text-slate-600">
+                <span>מחוברים כ-{user.name}</span>
+                <SignOut onSignedOut={() => setUser(null)} />
+            </p>
 
             {phase === 'working' ? (
                 <Working progress={progress} onCancel={() => abort.current?.abort()} />
@@ -429,5 +453,100 @@ function Result({ letter, sender, onBack }) {
                 <p className="text-xs text-slate-500">המכתב נכתב על ידי בינה מלאכותית ואינו ייעוץ משפטי. כדאי לקרוא ולבדוק לפני שליחה.</p>
             </aside>
         </main>
+    );
+}
+
+// Sign-in or sign-up with email and password, on the account system the
+// rest of the site uses (lib/pilot/auth.js).
+function SignIn({ onSignedIn }) {
+    const [tab, setTab] = useState('signin');
+    const [name, setName] = useState('');
+    const [email, setEmail] = useState('');
+    const [password, setPassword] = useState('');
+    const [error, setError] = useState(null);
+    const [busy, setBusy] = useState(false);
+    const signup = tab === 'signup';
+
+    async function submit(event) {
+        event.preventDefault();
+        setError(null);
+        setBusy(true);
+        try {
+            const response = await fetch(signup ? '/api/pilot/auth/signup' : '/api/pilot/auth/login', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ name, email, password })
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || 'משהו השתבש. נסו שוב.');
+            onSignedIn(data.user);
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    return (
+        <main className="mx-auto max-w-md px-5 py-10">
+            <h1 className="mb-2 text-3xl font-black">כניסה לכותב המכתבים</h1>
+            <p className="mb-6 text-slate-600">המכתבים שתכתבו נשמרים בחשבון שלכם, ואפשר לראות אותם שוב.</p>
+            <form onSubmit={submit} className="space-y-3 rounded-3xl border border-stone-200 bg-white p-6 shadow-sm">
+                <div className="flex gap-2">
+                    {[
+                        ['signin', 'התחברות'],
+                        ['signup', 'הרשמה']
+                    ].map(([id, label]) => (
+                        <button
+                            key={id}
+                            type="button"
+                            onClick={() => setTab(id)}
+                            className={`flex-1 rounded-xl border py-2 font-bold ${tab === id ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-stone-300'}`}
+                        >
+                            {label}
+                        </button>
+                    ))}
+                </div>
+                {signup && (
+                    <input value={name} onChange={(e) => setName(e.target.value)} placeholder="שם מלא" required className="w-full rounded-xl border border-stone-300 p-3" />
+                )}
+                <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="אימייל"
+                    dir="ltr"
+                    required
+                    autoComplete="email"
+                    className="w-full rounded-xl border border-stone-300 p-3"
+                />
+                <input
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={signup ? 'סיסמה (לפחות 8 תווים)' : 'סיסמה'}
+                    required
+                    minLength={signup ? 8 : undefined}
+                    autoComplete={signup ? 'new-password' : 'current-password'}
+                    className="w-full rounded-xl border border-stone-300 p-3"
+                />
+                {error && <p className="rounded-xl bg-rose-50 p-3 font-bold text-rose-800">{error}</p>}
+                <button type="submit" disabled={busy} className="w-full rounded-2xl bg-indigo-600 py-3 font-black text-white disabled:opacity-60">
+                    {signup ? 'פתיחת חשבון' : 'כניסה'}
+                </button>
+            </form>
+        </main>
+    );
+}
+
+function SignOut({ onSignedOut }) {
+    async function signOut() {
+        await fetch('/api/pilot/auth/logout', { method: 'POST' }).catch(() => {});
+        onSignedOut();
+    }
+    return (
+        <button type="button" onClick={signOut} className="underline">
+            יציאה
+        </button>
     );
 }
