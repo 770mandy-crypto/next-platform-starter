@@ -1,0 +1,29 @@
+{
+  "note": "Official Israeli statutes the letter writer may cite. A source is 'fetched' only after its text is downloaded and hashed by scripts/ingest-laws.mjs. 'needs_url' means the official address is not yet confirmed.",
+  "laws": [
+    {
+      "id": "consumer-protection",
+      "title": "חוק הגנת הצרכן, התשמ\"א-1981",
+      "url": "https://he.wikisource.org/wiki/%D7%97%D7%95%D7%A7_%D7%94%D7%92%D7%A0%D7%AA_%D7%94%D7%A6%D7%A8%D7%9B%D7%9F",
+      "status": "pending"
+    },
+    {
+      "id": "legal-profession",
+      "title": "חוק לשכת עורכי הדין, תשכ\"א-1961",
+      "url": "https://he.wikisource.org/wiki/%D7%97%D7%95%D7%A7_%D7%9C%D7%A9%D7%9B%D7%AA_%D7%A2%D7%95%D7%A8%D7%9B%D7%99-%D7%94%D7%93%D7%99%D7%9F",
+      "status": "pending"
+    },
+    {
+      "id": "traffic-administrative",
+      "title": "חוק הפרות תעבורה מינהליות, התשפ\"ד-2024",
+      "url": "https://www.nevo.co.il/law_html/law00/229438.htm",
+      "status": "pending"
+    },
+    {
+      "id": "small-claims-regulations",
+      "title": "תקנות בתי המשפט לתביעות קטנות (סדר דין), התשמ\"ח-1988",
+      "url": null,
+      "status": "needs_url"
+    }
+  ]
+}
