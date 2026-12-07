@@ -1,6 +1,22 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+
+// Recent research ids are kept in this browser only, so a reload or a later
+// visit can reopen them. The server keeps the records themselves.
+const HISTORY_KEY = 'omnibrain-history';
+const readHistory = () => {
+    try {
+        return JSON.parse(window.localStorage.getItem(HISTORY_KEY) || '[]');
+    } catch {
+        return [];
+    }
+};
+const rememberJob = (entry) => {
+    const next = [entry, ...readHistory().filter((h) => h.id !== entry.id)].slice(0, 10);
+    window.localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+    return next;
+};
 
 const STAGE_LABEL = { plan: 'תכנון', search: 'חיפוש', write: 'כתיבה', report: 'דוח' };
 
@@ -9,6 +25,11 @@ export default function OmnibrainPage() {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [job, setJob] = useState(null);
+    const [history, setHistory] = useState([]);
+
+    useEffect(() => {
+        setHistory(readHistory());
+    }, []);
 
     async function research(event) {
         event.preventDefault();
@@ -23,7 +44,20 @@ export default function OmnibrainPage() {
             });
             const started = await res.json();
             if (!res.ok) throw new Error(started.error || 'המחקר נכשל.');
+            setHistory(rememberJob({ id: started.id, goal }));
             setJob(await waitForJob(started.id));
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function open(entry) {
+        setError('');
+        setBusy(true);
+        try {
+            setJob(await waitForJob(entry.id));
         } catch (err) {
             setError(err.message);
         } finally {
@@ -56,6 +90,19 @@ export default function OmnibrainPage() {
             </form>
 
             {error && <p style={{ color: '#a00' }}>{error}</p>}
+
+            {history.length > 0 && (
+                <section style={{ marginTop: 16 }}>
+                    <h3>מחקרים אחרונים בדפדפן הזה</h3>
+                    <ul>
+                        {history.map((entry) => (
+                            <li key={entry.id}>
+                                <button type="button" onClick={() => open(entry)} disabled={busy}>פתח</button> {entry.goal}
+                            </li>
+                        ))}
+                    </ul>
+                </section>
+            )}
 
             {job && (
                 <section style={{ marginTop: 24 }}>
