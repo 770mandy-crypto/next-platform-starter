@@ -83,14 +83,14 @@ export default function LegalAboutPage() {
 }
 
 const styles = {
-    page: { maxWidth: 720, margin: '0 auto', padding: '32px 16px 48px', fontFamily: 'system-ui, sans-serif', lineHeight: 1.7 },
-    badge: { display: 'inline-block', background: '#fff7e0', border: '1px solid #e6c200', borderRadius: 999, padding: '4px 12px', fontSize: 13, margin: 0 },
-    h1: { fontSize: 30, margin: '16px 0 8px' },
-    h2: { fontSize: 20, margin: '28px 0 8px' },
-    lead: { fontSize: 18, color: '#333' },
+    page: { minHeight: '100vh', background: '#0c0c0e', color: '#f2efe8', maxWidth: 760, margin: '0 auto', padding: '32px 16px 48px', fontFamily: 'system-ui, sans-serif', lineHeight: 1.7 },
+    badge: { display: 'inline-block', background: '#2a2412', border: '1px solid #d4a64a', borderRadius: 999, padding: '4px 12px', fontSize: 13, margin: 0, color: '#d4a64a' },
+    h1: { fontSize: 34, margin: '16px 0 8px', color: '#d4a64a' },
+    h2: { fontSize: 20, margin: '28px 0 8px', color: '#d4a64a' },
+    lead: { fontSize: 18, color: '#f2efe8' },
     list: { paddingRight: 20, lineHeight: 1.8 },
-    small: { fontSize: 13, color: '#555', marginTop: 32 },
+    small: { fontSize: 13, color: '#a7a29a', marginTop: 32 },
     cta: { display: 'flex', gap: 16, alignItems: 'center', margin: '20px 0' },
-    button: { display: 'inline-block', padding: '12px 22px', fontSize: 16, borderRadius: 8, background: '#1a1a1a', color: '#fff', textDecoration: 'none' },
-    link: { color: '#1a1a1a' }
+    button: { display: 'inline-block', padding: '12px 24px', fontSize: 16, fontWeight: 600, borderRadius: 10, background: 'linear-gradient(90deg, #e7c173, #d4a64a)', color: '#1a1406', textDecoration: 'none' },
+    link: { color: '#d4a64a' }
 };
