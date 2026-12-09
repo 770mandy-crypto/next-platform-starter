@@ -1,8 +1,8 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { NextResponse } from 'next/server';
 import { LEGAL_MAX_TOKENS, LEGAL_MODEL, LEGAL_SYSTEM_PROMPT, isLegalConfigured, validateLegalMessages } from '../../../lib/legal/engine.js';
-import { consumeLimit } from '../../../lib/pilot/auth.js';
-import { readJson, requireUser, route } from '../../../lib/pilot/http.js';
+import { legalAccounts, legalUserFromRequest } from '../../../lib/legal/accounts.js';
+import { readJson, route } from '../../../lib/pilot/http.js';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,13 +13,16 @@ const LEGAL_DAILY_LIMIT = { limit: 30, windowMs: 24 * 60 * 60_000 };
 // POST { messages: [{ role, content }] } -> { text } | { error }
 // Requires a signed-in account (see app/api/legal/auth/*).
 export const POST = route(async (request) => {
-    const user = await requireUser(request);
+    const user = await legalUserFromRequest(request);
+    if (!user) {
+        return NextResponse.json({ error: 'צריך להתחבר כדי להמשיך.' }, { status: 401 });
+    }
 
     if (!isLegalConfigured()) {
         return NextResponse.json({ error: 'not_configured' }, { status: 503 });
     }
 
-    if (!(await consumeLimit(`legal:user:${user.id}`, LEGAL_DAILY_LIMIT))) {
+    if (!(await legalAccounts.consumeLimit(`legal:user:${user.id}`, LEGAL_DAILY_LIMIT))) {
         return NextResponse.json({ error: 'daily_limit' }, { status: 429 });
     }
 
