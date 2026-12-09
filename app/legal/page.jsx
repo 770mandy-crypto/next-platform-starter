@@ -185,6 +185,9 @@ function Assistant({ user, onLogout }) {
                             <li key={p}>{p}</li>
                         ))}
                     </ul>
+                    <p>
+                        <a href="/legal/privacy">מדיניות הפרטיות</a>
+                    </p>
                 </div>
                 <button style={styles.button} onClick={() => setAccepted(true)}>
                     הבנתי, המשך
