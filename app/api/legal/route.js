@@ -10,6 +10,10 @@ export const dynamic = 'force-dynamic';
 // ANTHROPIC_API_KEY, so this is the cap on what one account can cost.
 const LEGAL_DAILY_LIMIT = { limit: 30, windowMs: 24 * 60 * 60_000 };
 
+// Across all users, per day. A cost ceiling for the whole service, so a surge of
+// sign-ups cannot run up the bill. Set LEGAL_GLOBAL_DAILY_LIMIT to change it.
+const LEGAL_GLOBAL_DAILY_LIMIT = { limit: Number(process.env.LEGAL_GLOBAL_DAILY_LIMIT) || 500, windowMs: 24 * 60 * 60_000 };
+
 // POST { messages: [{ role, content }] } -> { text } | { error }
 // Requires a signed-in account (see app/api/legal/auth/*).
 export const POST = route(async (request) => {
@@ -24,6 +28,10 @@ export const POST = route(async (request) => {
 
     if (!(await legalAccounts.consumeLimit(`legal:user:${user.id}`, LEGAL_DAILY_LIMIT))) {
         return NextResponse.json({ error: 'daily_limit' }, { status: 429 });
+    }
+
+    if (!(await legalAccounts.consumeLimit('legal:all', LEGAL_GLOBAL_DAILY_LIMIT))) {
+        return NextResponse.json({ error: 'service_busy' }, { status: 429 });
     }
 
     const body = await readJson(request);
