@@ -151,6 +151,57 @@ function Assistant({ user, onLogout }) {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [doc, setDoc] = useState(null); // { name, text } of an attached .txt or pasted file
+    const [historyOn, setHistoryOn] = useState(false); // off by default: nothing is stored unless the user turns it on
+    const [historyNote, setHistoryNote] = useState('');
+
+    // Load saved history when the assistant opens (empty when history is off).
+    useEffect(() => {
+        let cancelled = false;
+        fetch('/api/legal/history')
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d) => {
+                if (!cancelled && d) {
+                    setHistoryOn(d.enabled);
+                    setMessages(d.messages ?? []);
+                }
+            })
+            .catch(() => {});
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    // Saves the visible conversation (questions and answers only, never documents).
+    async function persistHistory(enabled, list) {
+        try {
+            const res = await fetch('/api/legal/history', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ enabled, messages: list })
+            });
+            if (!res.ok) {
+                setHistoryNote('השמירה לא הצליחה. השיחה נשארת רק בדף הזה.');
+                return false;
+            }
+            setHistoryNote('');
+            return true;
+        } catch {
+            setHistoryNote('השמירה לא הצליחה. השיחה נשארת רק בדף הזה.');
+            return false;
+        }
+    }
+
+    async function toggleHistory(event) {
+        const enabled = event.target.checked;
+        setHistoryOn(enabled);
+        await persistHistory(enabled, enabled ? messages : []);
+    }
+
+    async function clearConversation() {
+        setMessages([]);
+        setError('');
+        if (historyOn) await persistHistory(true, []);
+    }
 
     async function attach(event) {
         const file = event.target.files?.[0];
@@ -204,7 +255,9 @@ function Assistant({ user, onLogout }) {
                 setMessages(messages); // roll back the unsent question
                 setInput(content);
             } else {
-                setMessages([...next, { role: 'assistant', content: data.text }]);
+                const finished = [...next, { role: 'assistant', content: data.text }];
+                setMessages(finished);
+                if (historyOn) await persistHistory(true, finished);
             }
         } catch {
             setError('אין חיבור לשרת. נסה שוב.');
@@ -246,6 +299,22 @@ function Assistant({ user, onLogout }) {
                 </button>
             </div>
             <p style={styles.small}>{DISCLAIMER}</p>
+
+            <div style={styles.small}>
+                <label>
+                    <input type="checkbox" checked={historyOn} onChange={toggleHistory} /> שמור את השיחה בחשבון שלי
+                </label>
+                <p style={styles.small}>
+                    כבוי כברירת מחדל. כשהוא פעיל, השאלות והתשובות נשמרות בחשבון שלך (לא המסמכים שצירפת). אפשר לכבות
+                    בכל רגע, והכיבוי מוחק את מה שנשמר.
+                </p>
+                {historyNote && <p style={styles.error}>{historyNote}</p>}
+                {messages.length > 0 && (
+                    <button type="button" onClick={clearConversation} style={styles.tab}>
+                        נקה שיחה
+                    </button>
+                )}
+            </div>
 
             <div style={styles.thread} aria-live="polite">
                 {messages.length === 0 && (
