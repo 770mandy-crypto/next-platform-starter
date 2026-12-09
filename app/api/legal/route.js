@@ -35,7 +35,7 @@ export const POST = route(async (request) => {
     }
 
     const body = await readJson(request);
-    const checked = validateLegalMessages(body?.messages);
+    const checked = validateLegalMessages(body?.messages, body?.document);
     if (!checked.ok) {
         return NextResponse.json({ error: checked.error }, { status: 400 });
     }

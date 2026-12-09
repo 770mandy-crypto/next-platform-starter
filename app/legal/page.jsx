@@ -16,6 +16,9 @@ const PROMISES = [
 // Keep in step with LEGAL_DAILY_LIMIT in app/api/legal/route.js.
 const DAILY_LIMIT = 30;
 
+const MAX_DOC_FILE_BYTES = 60 * 1024;
+const MAX_DOC_CHARS = 20000;
+
 // Ordinary questions, shown to help a first-time visitor start. Clicking one only
 // fills the input; the visitor still sends it.
 const EXAMPLE_QUESTIONS = [
@@ -147,6 +150,32 @@ function Assistant({ user, onLogout }) {
     const [input, setInput] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
+    const [doc, setDoc] = useState(null); // { name, text } of an attached .txt or pasted file
+
+    async function attach(event) {
+        const file = event.target.files?.[0];
+        event.target.value = '';
+        if (!file) return;
+        if (!file.name.toLowerCase().endsWith('.txt') && file.type !== 'text/plain') {
+            setError('אפשר לצרף רק קובץ טקסט (.txt). לקבצי PDF או Word העתק את הטקסט לתוך השיחה.');
+            return;
+        }
+        if (file.size > MAX_DOC_FILE_BYTES) {
+            setError('הקובץ גדול מדי. עד 60 קילובייט.');
+            return;
+        }
+        const text = (await file.text()).trim();
+        if (!text) {
+            setError('הקובץ ריק.');
+            return;
+        }
+        if (text.length > MAX_DOC_CHARS) {
+            setError('המסמך ארוך מדי. עד 20,000 תווים.');
+            return;
+        }
+        setError('');
+        setDoc({ name: file.name, text });
+    }
 
     async function send(event) {
         event.preventDefault();
@@ -163,7 +192,7 @@ function Assistant({ user, onLogout }) {
             const res = await fetch('/api/legal', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ messages: next })
+                body: JSON.stringify({ messages: next, document: doc?.text ?? null })
             });
             const data = await res.json().catch(() => ({}));
             if (res.status === 401) {
@@ -243,6 +272,20 @@ function Assistant({ user, onLogout }) {
             {error && <p style={styles.error}>{error}</p>}
 
             <form onSubmit={send} style={styles.form}>
+                {doc ? (
+                    <div style={styles.docChip}>
+                        <span>מסמך מצורף: {doc.name} ({doc.text.length.toLocaleString('he-IL')} תווים)</span>
+                        <button type="button" onClick={() => setDoc(null)} style={styles.linkButton}>הסר</button>
+                        <p style={styles.small}>
+                            המסמך יישלח לספק מודל ה-AI יחד עם השאלה, ולא יישמר אצלנו. אל תצרף מסמך עם מספרי זהות, סיסמאות או פרטי חשבון.
+                        </p>
+                    </div>
+                ) : (
+                    <label style={styles.attach}>
+                        צרף מסמך (.txt)
+                        <input type="file" accept=".txt,text/plain" onChange={attach} style={{ display: 'none' }} />
+                    </label>
+                )}
                 <textarea
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
@@ -347,6 +390,8 @@ const styles = {
     error: { color: '#b00020' },
     linkButton: { marginTop: 32, background: 'none', border: 'none', color: '#b00020', textDecoration: 'underline', cursor: 'pointer', padding: 0, fontSize: 14 },
     deleteBox: { display: 'flex', flexDirection: 'column', gap: 8, marginTop: 32, padding: 16, border: '1px solid #b00020', borderRadius: 8 },
+    docChip: { display: 'flex', flexDirection: 'column', gap: 6, padding: 10, border: '1px solid #ccc', borderRadius: 8, background: '#fafafa', fontSize: 14 },
+    attach: { alignSelf: 'flex-start', padding: '8px 14px', fontSize: 14, borderRadius: 8, border: '1px solid #ccc', background: '#fff', cursor: 'pointer' },
     examples: { display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' },
     example: { padding: '8px 12px', fontSize: 14, borderRadius: 8, border: '1px solid #ccc', background: '#fff', cursor: 'pointer', textAlign: 'right', fontFamily: 'inherit' },
     dangerButton: { padding: '10px 20px', fontSize: 16, borderRadius: 8, border: 'none', background: '#b00020', color: '#fff', cursor: 'pointer' }
