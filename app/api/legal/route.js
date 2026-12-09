@@ -1,27 +1,32 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { NextResponse } from 'next/server';
 import { LEGAL_MAX_TOKENS, LEGAL_MODEL, LEGAL_SYSTEM_PROMPT, isLegalConfigured, validateLegalMessages } from '../../../lib/legal/engine.js';
+import { consumeLimit } from '../../../lib/pilot/auth.js';
+import { readJson, requireUser, route } from '../../../lib/pilot/http.js';
 
 export const dynamic = 'force-dynamic';
 
-// POST { messages: [{ role: 'user' | 'assistant', content: string }] }
-// -> { text } | { error }
-// No login yet: keep /legal unlinked from the public site until accounts and
-// per-user rate limits exist, because every request is billed to ANTHROPIC_API_KEY.
-export async function POST(request) {
+// Questions per signed-in user per day. Every question is billed to
+// ANTHROPIC_API_KEY, so this is the cap on what one account can cost.
+const LEGAL_DAILY_LIMIT = { limit: 30, windowMs: 24 * 60 * 60_000 };
+
+// POST { messages: [{ role, content }] } -> { text } | { error }
+// Requires a signed-in account (see app/api/legal/auth/*).
+export const POST = route(async (request) => {
+    const user = await requireUser(request);
+
     if (!isLegalConfigured()) {
-        return Response.json({ error: 'not_configured' }, { status: 503 });
+        return NextResponse.json({ error: 'not_configured' }, { status: 503 });
     }
 
-    let body;
-    try {
-        body = await request.json();
-    } catch {
-        return Response.json({ error: 'bad_json' }, { status: 400 });
+    if (!(await consumeLimit(`legal:user:${user.id}`, LEGAL_DAILY_LIMIT))) {
+        return NextResponse.json({ error: 'daily_limit' }, { status: 429 });
     }
 
+    const body = await readJson(request);
     const checked = validateLegalMessages(body?.messages);
     if (!checked.ok) {
-        return Response.json({ error: checked.error }, { status: 400 });
+        return NextResponse.json({ error: checked.error }, { status: 400 });
     }
 
     try {
@@ -37,10 +42,10 @@ export async function POST(request) {
             .map((block) => block.text)
             .join('')
             .trim();
-        if (!text) return Response.json({ error: 'empty_reply' }, { status: 502 });
-        return Response.json({ text });
+        if (!text) return NextResponse.json({ error: 'empty_reply' }, { status: 502 });
+        return NextResponse.json({ text });
     } catch (err) {
         console.error('[legal] model call failed', err?.status ?? '', err?.message ?? err);
-        return Response.json({ error: 'model_failed' }, { status: 502 });
+        return NextResponse.json({ error: 'model_failed' }, { status: 502 });
     }
-}
+});

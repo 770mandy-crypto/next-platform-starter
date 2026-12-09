@@ -1,19 +1,135 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 const DISCLAIMER =
     'המידע כאן הוא מידע כללי בלבד ואינו מהווה ייעוץ משפטי. השירות אינו עורך דין ואינו מחליף ייצוג משפטי. לפני החלטה חשובה, פנה לעורך דין מוסמך.';
 
-const ERRORS = {
+const PROMISES = [
+    'השירות מספק מידע כללי בלבד. הוא לא עורך דין, ואינו נותן ייעוץ משפטי מחייב.',
+    'התשובות עלולות לטעות. בדוק כל החלטה חשובה מול עורך דין או מקור רשמי.',
+    'השירות לא יבקש ממך מספרי תעודת זהות, סיסמאות או פרטי תשלום.',
+    'השירות לא יסייע בזיוף מסמכים או בהסתרת נכסים.',
+    'השאלות שאתה שולח נשלחות לספק מודל ה-AI כדי לקבל תשובה.'
+];
+
+// Chat errors come back as codes; auth errors come back as Hebrew messages.
+const CHAT_ERRORS = {
     not_configured: 'השירות עדיין לא הופעל.',
     model_failed: 'משהו השתבש. נסה שוב בעוד רגע.',
     too_many_messages: 'השיחה ארוכה מדי. התחל שיחה חדשה.',
     message_too_long: 'ההודעה ארוכה מדי (עד 4000 תווים).',
+    daily_limit: 'הגעת למכסת השאלות היומית. נסה שוב מחר.',
     empty_reply: 'לא התקבלה תשובה. נסה שוב.'
 };
 
 export default function LegalPage() {
+    const [user, setUser] = useState(null);
+    const [checked, setChecked] = useState(false); // has /me answered yet?
+
+    useEffect(() => {
+        fetch('/api/legal/auth/me')
+            .then((res) => res.json())
+            .then((data) => setUser(data.user ?? null))
+            .catch(() => setUser(null))
+            .finally(() => setChecked(true));
+    }, []);
+
+    async function logout() {
+        await fetch('/api/legal/auth/logout', { method: 'POST' });
+        setUser(null);
+    }
+
+    if (!checked) return <main dir="rtl" style={styles.page}><p>טוען...</p></main>;
+    if (!user) return <AuthForm onSignedIn={setUser} />;
+    return <Assistant user={user} onLogout={logout} />;
+}
+
+function AuthForm({ onSignedIn }) {
+    const [mode, setMode] = useState('login'); // 'login' | 'signup'
+    const [name, setName] = useState('');
+    const [email, setEmail] = useState('');
+    const [password, setPassword] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+
+    async function submit(event) {
+        event.preventDefault();
+        if (busy) return;
+        setBusy(true);
+        setError('');
+        const body = mode === 'signup' ? { name, email, password } : { email, password };
+        try {
+            const res = await fetch(`/api/legal/auth/${mode}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                setError(data.error ?? 'שגיאה לא צפויה.');
+            } else {
+                onSignedIn(data.user);
+            }
+        } catch {
+            setError('אין חיבור לשרת. נסה שוב.');
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    return (
+        <main dir="rtl" style={styles.page}>
+            <h1 style={styles.h1}>עוזר מידע משפטי</h1>
+            <div style={styles.tabs}>
+                <button type="button" onClick={() => setMode('login')} style={mode === 'login' ? styles.tabOn : styles.tab}>
+                    התחברות
+                </button>
+                <button type="button" onClick={() => setMode('signup')} style={mode === 'signup' ? styles.tabOn : styles.tab}>
+                    הרשמה
+                </button>
+            </div>
+
+            <form onSubmit={submit} style={styles.form}>
+                {mode === 'signup' && (
+                    <input
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        placeholder="שם"
+                        autoComplete="name"
+                        required
+                        style={styles.input}
+                    />
+                )}
+                <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="אימייל"
+                    autoComplete="email"
+                    required
+                    style={styles.input}
+                />
+                <input
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={mode === 'signup' ? 'סיסמה (לפחות 8 תווים)' : 'סיסמה'}
+                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                    required
+                    minLength={mode === 'signup' ? 8 : undefined}
+                    style={styles.input}
+                />
+                {error && <p style={styles.error}>{error}</p>}
+                <button type="submit" disabled={busy} style={styles.button}>
+                    {mode === 'signup' ? 'הרשמה' : 'התחברות'}
+                </button>
+            </form>
+        </main>
+    );
+}
+
+function Assistant({ user, onLogout }) {
     const [accepted, setAccepted] = useState(false);
     const [messages, setMessages] = useState([]);
     const [input, setInput] = useState('');
@@ -38,8 +154,12 @@ export default function LegalPage() {
                 body: JSON.stringify({ messages: next })
             });
             const data = await res.json().catch(() => ({}));
+            if (res.status === 401) {
+                onLogout();
+                return;
+            }
             if (!res.ok) {
-                setError(ERRORS[data.error] ?? 'שגיאה לא צפויה.');
+                setError(CHAT_ERRORS[data.error] ?? data.error ?? 'שגיאה לא צפויה.');
                 setMessages(messages); // roll back the unsent question
                 setInput(content);
             } else {
@@ -60,15 +180,12 @@ export default function LegalPage() {
                 <h1 style={styles.h1}>עוזר מידע משפטי</h1>
                 <div style={styles.warning}>
                     <p>{DISCLAIMER}</p>
-                    <p>אל תשלח מספרי תעודת זהות, סיסמאות או פרטי תשלום.</p>
+                    <ul style={styles.promises}>
+                        {PROMISES.map((p) => (
+                            <li key={p}>{p}</li>
+                        ))}
+                    </ul>
                 </div>
-                <ul style={styles.promises}>
-                    <li>השירות מספק מידע כללי בלבד. הוא לא עורך דין, ואינו נותן ייעוץ משפטי מחייב.</li>
-                    <li>התשובות עלולות לטעות. בדוק כל החלטה חשובה מול עורך דין או מקור רשמי.</li>
-                    <li>השירות לא יבקש ממך מספרי תעודת זהות, סיסמאות או פרטי תשלום.</li>
-                    <li>השירות לא יסייע בזיוף מסמכים או בהסתרת נכסים.</li>
-                    <li>השאלות שאתה שולח נשלחות לספק מודל ה-AI כדי לקבל תשובה.</li>
-                </ul>
                 <button style={styles.button} onClick={() => setAccepted(true)}>
                     הבנתי, המשך
                 </button>
@@ -78,7 +195,12 @@ export default function LegalPage() {
 
     return (
         <main dir="rtl" style={styles.page}>
-            <h1 style={styles.h1}>עוזר מידע משפטי</h1>
+            <div style={styles.topbar}>
+                <h1 style={styles.h1}>עוזר מידע משפטי</h1>
+                <button onClick={onLogout} style={styles.tab}>
+                    התנתק ({user.name})
+                </button>
+            </div>
             <p style={styles.small}>{DISCLAIMER}</p>
 
             <div style={styles.thread} aria-live="polite">
@@ -114,13 +236,18 @@ const styles = {
     page: { maxWidth: 720, margin: '0 auto', padding: '24px 16px', fontFamily: 'system-ui, sans-serif', lineHeight: 1.6 },
     h1: { fontSize: 24, marginBottom: 8 },
     small: { fontSize: 14, color: '#555' },
+    topbar: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
     warning: { background: '#fff7e0', border: '1px solid #e6c200', borderRadius: 8, padding: 16, margin: '16px 0' },
-    promises: { margin: '0 0 16px', paddingRight: 20, lineHeight: 1.8 },
+    promises: { margin: '8px 0 0', paddingRight: 20, lineHeight: 1.8 },
     thread: { display: 'flex', flexDirection: 'column', gap: 12, minHeight: 240, margin: '16px 0' },
     userBubble: { alignSelf: 'flex-start', background: '#e8f0fe', borderRadius: 12, padding: '10px 14px', whiteSpace: 'pre-wrap' },
     assistantBubble: { alignSelf: 'flex-end', background: '#f3f3f3', borderRadius: 12, padding: '10px 14px', whiteSpace: 'pre-wrap' },
     form: { display: 'flex', flexDirection: 'column', gap: 8 },
+    input: { padding: 10, fontSize: 16, borderRadius: 8, border: '1px solid #ccc', fontFamily: 'inherit' },
     textarea: { width: '100%', padding: 10, fontSize: 16, borderRadius: 8, border: '1px solid #ccc', fontFamily: 'inherit' },
     button: { alignSelf: 'flex-start', padding: '10px 20px', fontSize: 16, borderRadius: 8, border: 'none', background: '#1a1a1a', color: '#fff', cursor: 'pointer' },
+    tabs: { display: 'flex', gap: 8, margin: '12px 0' },
+    tab: { padding: '8px 14px', borderRadius: 8, border: '1px solid #ccc', background: '#fff', cursor: 'pointer' },
+    tabOn: { padding: '8px 14px', borderRadius: 8, border: '1px solid #1a1a1a', background: '#1a1a1a', color: '#fff', cursor: 'pointer' },
     error: { color: '#b00020' }
 };
