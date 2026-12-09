@@ -94,8 +94,16 @@ function AuthForm({ onSignedIn }) {
     }
 
     return (
-        <main dir="rtl" style={styles.page}>
-            <h1 style={styles.h1}>עוזר מידע משפטי</h1>
+        <main dir="rtl" style={styles.authWrap}>
+            <section style={styles.authBrand} aria-hidden="false">
+                <div style={styles.scale}>⚖</div>
+                <h2 style={styles.brandTitle}>עוזר מידע משפטי</h2>
+                <p style={styles.brandText}>
+                    הסבר בשפה פשוטה על הדין הישראלי, עזרה בהבנת מסמכים ודרכי פעולה ראשונות. לא מחליף עורך דין.
+                </p>
+            </section>
+
+            <section style={styles.authCard}>
             <div style={styles.tabs}>
                 <button type="button" onClick={() => setMode('login')} style={mode === 'login' ? styles.tabOn : styles.tab}>
                     התחברות
@@ -104,6 +112,8 @@ function AuthForm({ onSignedIn }) {
                     הרשמה
                 </button>
             </div>
+            <h1 style={styles.h1}>{mode === 'signup' ? 'יצירת חשבון' : 'ברוכים הבאים'}</h1>
+            <p style={styles.small}>התחברו לחשבונכם כדי להתחיל.</p>
 
             <form onSubmit={submit} style={styles.form}>
                 {mode === 'signup' && (
@@ -140,6 +150,10 @@ function AuthForm({ onSignedIn }) {
                     {mode === 'signup' ? 'הרשמה' : 'התחברות'}
                 </button>
             </form>
+            <p style={styles.authNote}>
+                מידע כללי בלבד. לא ייעוץ משפטי מחייב. במקרים משפטיים מורכבים, פנו לעורך דין.
+            </p>
+            </section>
         </main>
     );
 }
@@ -469,6 +483,13 @@ const styles = {
     attach: { alignSelf: 'flex-start', padding: '8px 14px', fontSize: 14, borderRadius: 10, border: '1px solid #2a2a30', background: 'transparent', color: '#f2efe8', cursor: 'pointer' },
     examples: { display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' },
     example: { padding: '8px 12px', fontSize: 14, borderRadius: 10, border: '1px solid #2a2a30', background: '#17171b', color: '#f2efe8', cursor: 'pointer', textAlign: 'right', fontFamily: 'inherit' },
+    authWrap: { minHeight: '100vh', background: 'radial-gradient(circle at 30% 20%, #1c2433 0%, #0c0c0e 60%)', color: '#f2efe8', display: 'flex', flexDirection: 'row-reverse', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 32, padding: '32px 16px', fontFamily: 'system-ui, sans-serif', lineHeight: 1.6 },
+    authBrand: { flex: '1 1 320px', maxWidth: 460, textAlign: 'center' },
+    scale: { fontSize: 72, color: '#d4a64a', lineHeight: 1 },
+    brandTitle: { fontSize: 34, color: '#d4a64a', margin: '12px 0 8px' },
+    brandText: { fontSize: 17, color: '#c9c4ba' },
+    authCard: { flex: '1 1 340px', maxWidth: 440, background: 'rgba(23,23,27,0.9)', border: '1px solid #3a3020', borderRadius: 18, padding: 28, boxShadow: '0 20px 60px rgba(0,0,0,0.5)' },
+    authNote: { fontSize: 13, color: '#a7a29a', borderTop: '1px solid #2a2a30', marginTop: 20, paddingTop: 14 },
     status: { display: 'inline-block', marginTop: 4, fontSize: 13, color: '#7fd18b' },
     inputBar: { display: 'flex', alignItems: 'center', gap: 8, background: '#17171b', border: '1px solid #2a2a30', borderRadius: 999, padding: '6px 8px' },
     inputText: { flex: 1, minHeight: 36, maxHeight: 140, padding: '8px 4px', fontSize: 16, border: 'none', outline: 'none', background: 'transparent', color: '#f2efe8', fontFamily: 'inherit', resize: 'none' },
