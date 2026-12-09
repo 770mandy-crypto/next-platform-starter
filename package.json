@@ -9,7 +9,8 @@
     "start": "next start",
     "lint": "eslint .",
     "test": "node --test 'lib/*.test.mjs' 'lib/legal/*.test.mjs'",
-    "legal:run-set": "node lib/legal/run-set.mjs"
+    "legal:run-set": "node lib/legal/run-set.mjs",
+    "legal:review": "node lib/legal/review.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.120.0",
