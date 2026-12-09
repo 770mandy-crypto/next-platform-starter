@@ -311,9 +311,12 @@ function Assistant({ user, onLogout }) {
                     <h1 style={styles.h1}>עוזר מידע משפטי</h1>
                     <span style={styles.status}>מחובר</span>
                 </div>
-                <button onClick={onLogout} style={styles.tab}>
-                    התנתק ({user.name})
-                </button>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <a href="/legal/draft" style={styles.tab}>ניסוח טיוטה</a>
+                    <button onClick={onLogout} style={styles.tab}>
+                        התנתק ({user.name})
+                    </button>
+                </div>
             </div>
             <p style={styles.small}>{DISCLAIMER}</p>
 
