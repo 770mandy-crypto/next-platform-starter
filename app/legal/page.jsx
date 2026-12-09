@@ -293,7 +293,10 @@ function Assistant({ user, onLogout }) {
     return (
         <main dir="rtl" style={styles.page}>
             <div style={styles.topbar}>
-                <h1 style={styles.h1}>עוזר מידע משפטי</h1>
+                <div>
+                    <h1 style={styles.h1}>עוזר מידע משפטי</h1>
+                    <span style={styles.status}>מחובר</span>
+                </div>
                 <button onClick={onLogout} style={styles.tab}>
                     התנתק ({user.name})
                 </button>
@@ -349,23 +352,26 @@ function Assistant({ user, onLogout }) {
                             המסמך יישלח לספק מודל ה-AI יחד עם השאלה, ולא יישמר אצלנו. אל תצרף מסמך עם מספרי זהות, סיסמאות או פרטי חשבון.
                         </p>
                     </div>
-                ) : (
-                    <label style={styles.attach}>
-                        צרף מסמך (.txt)
-                        <input type="file" accept=".txt,text/plain" onChange={attach} style={{ display: 'none' }} />
-                    </label>
-                )}
-                <textarea
-                    value={input}
-                    onChange={(e) => setInput(e.target.value)}
-                    rows={3}
-                    maxLength={4000}
-                    placeholder="כתוב את השאלה שלך..."
-                    style={styles.textarea}
-                />
-                <button type="submit" disabled={busy || !input.trim()} style={styles.button}>
-                    שלח
-                </button>
+                ) : null}
+                <div style={styles.inputBar}>
+                    {!doc && (
+                        <label style={styles.attachRound} title="צרף מסמך (.txt)" aria-label="צרף מסמך (.txt)">
+                            +
+                            <input type="file" accept=".txt,text/plain" onChange={attach} style={{ display: 'none' }} />
+                        </label>
+                    )}
+                    <textarea
+                        value={input}
+                        onChange={(e) => setInput(e.target.value)}
+                        rows={1}
+                        maxLength={4000}
+                        placeholder="כתוב את השאלה שלך..."
+                        style={styles.inputText}
+                    />
+                    <button type="submit" disabled={busy || !input.trim()} style={styles.sendRound} aria-label="שלח">
+                        ➤
+                    </button>
+                </div>
             </form>
 
             <DeleteAccount onDeleted={onLogout} />
@@ -463,5 +469,10 @@ const styles = {
     attach: { alignSelf: 'flex-start', padding: '8px 14px', fontSize: 14, borderRadius: 10, border: '1px solid #2a2a30', background: 'transparent', color: '#f2efe8', cursor: 'pointer' },
     examples: { display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' },
     example: { padding: '8px 12px', fontSize: 14, borderRadius: 10, border: '1px solid #2a2a30', background: '#17171b', color: '#f2efe8', cursor: 'pointer', textAlign: 'right', fontFamily: 'inherit' },
+    status: { display: 'inline-block', marginTop: 4, fontSize: 13, color: '#7fd18b' },
+    inputBar: { display: 'flex', alignItems: 'center', gap: 8, background: '#17171b', border: '1px solid #2a2a30', borderRadius: 999, padding: '6px 8px' },
+    inputText: { flex: 1, minHeight: 36, maxHeight: 140, padding: '8px 4px', fontSize: 16, border: 'none', outline: 'none', background: 'transparent', color: '#f2efe8', fontFamily: 'inherit', resize: 'none' },
+    attachRound: { width: 36, height: 36, borderRadius: '50%', border: '1px solid #2a2a30', color: '#f2efe8', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', fontSize: 20, flexShrink: 0 },
+    sendRound: { width: 42, height: 42, borderRadius: '50%', border: 'none', background: 'linear-gradient(135deg, #e7c173, #d4a64a)', color: '#1a1406', fontSize: 18, cursor: 'pointer', flexShrink: 0 },
     dangerButton: { padding: '10px 20px', fontSize: 16, borderRadius: 10, border: 'none', background: '#e5484d', color: '#fff', cursor: 'pointer' }
 };
