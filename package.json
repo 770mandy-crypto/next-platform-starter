@@ -8,7 +8,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "test": "node --test 'lib/*.test.mjs' 'lib/legal/*.test.mjs'"
+    "test": "node --test 'lib/*.test.mjs' 'lib/legal/*.test.mjs'",
+    "legal:run-set": "node lib/legal/run-set.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.120.0",
