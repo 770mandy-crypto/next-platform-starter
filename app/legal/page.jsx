@@ -231,7 +231,75 @@ function Assistant({ user, onLogout }) {
                     שלח
                 </button>
             </form>
+
+            <DeleteAccount onDeleted={onLogout} />
         </main>
+    );
+}
+
+function DeleteAccount({ onDeleted }) {
+    const [open, setOpen] = useState(false);
+    const [password, setPassword] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+
+    async function remove(event) {
+        event.preventDefault();
+        if (busy) return;
+        setBusy(true);
+        setError('');
+        try {
+            const res = await fetch('/api/legal/auth/delete', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ password })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                setError(data.error ?? 'שגיאה לא צפויה.');
+            } else {
+                onDeleted();
+            }
+        } catch {
+            setError('אין חיבור לשרת. נסה שוב.');
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    if (!open) {
+        return (
+            <button type="button" onClick={() => setOpen(true)} style={styles.linkButton}>
+                מחק את החשבון שלי
+            </button>
+        );
+    }
+
+    return (
+        <form onSubmit={remove} style={styles.deleteBox}>
+            <p>
+                המחיקה סופית: החשבון, כל הסשנים שלו ומונה השאלות היומי יימחקו. השיחות לא נשמרות אצלנו, ולכן אין מה
+                למחוק מהן. כדי לאשר, הקלד את הסיסמה.
+            </p>
+            <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="סיסמה"
+                autoComplete="current-password"
+                required
+                style={styles.input}
+            />
+            {error && <p style={styles.error}>{error}</p>}
+            <div style={{ display: 'flex', gap: 8 }}>
+                <button type="submit" disabled={busy || !password} style={styles.dangerButton}>
+                    מחק לצמיתות
+                </button>
+                <button type="button" onClick={() => setOpen(false)} style={styles.tab}>
+                    ביטול
+                </button>
+            </div>
+        </form>
     );
 }
 
@@ -252,5 +320,8 @@ const styles = {
     tabs: { display: 'flex', gap: 8, margin: '12px 0' },
     tab: { padding: '8px 14px', borderRadius: 8, border: '1px solid #ccc', background: '#fff', cursor: 'pointer' },
     tabOn: { padding: '8px 14px', borderRadius: 8, border: '1px solid #1a1a1a', background: '#1a1a1a', color: '#fff', cursor: 'pointer' },
-    error: { color: '#b00020' }
+    error: { color: '#b00020' },
+    linkButton: { marginTop: 32, background: 'none', border: 'none', color: '#b00020', textDecoration: 'underline', cursor: 'pointer', padding: 0, fontSize: 14 },
+    deleteBox: { display: 'flex', flexDirection: 'column', gap: 8, marginTop: 32, padding: 16, border: '1px solid #b00020', borderRadius: 8 },
+    dangerButton: { padding: '10px 20px', fontSize: 16, borderRadius: 8, border: 'none', background: '#b00020', color: '#fff', cursor: 'pointer' }
 };
