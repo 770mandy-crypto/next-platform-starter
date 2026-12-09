@@ -62,6 +62,13 @@ export default function LegalPage() {
                     <p>{DISCLAIMER}</p>
                     <p>אל תשלח מספרי תעודת זהות, סיסמאות או פרטי תשלום.</p>
                 </div>
+                <ul style={styles.promises}>
+                    <li>השירות מספק מידע כללי בלבד. הוא לא עורך דין, ואינו נותן ייעוץ משפטי מחייב.</li>
+                    <li>התשובות עלולות לטעות. בדוק כל החלטה חשובה מול עורך דין או מקור רשמי.</li>
+                    <li>השירות לא יבקש ממך מספרי תעודת זהות, סיסמאות או פרטי תשלום.</li>
+                    <li>השירות לא יסייע בזיוף מסמכים או בהסתרת נכסים.</li>
+                    <li>השאלות שאתה שולח נשלחות לספק מודל ה-AI כדי לקבל תשובה.</li>
+                </ul>
                 <button style={styles.button} onClick={() => setAccepted(true)}>
                     הבנתי, המשך
                 </button>
@@ -108,6 +115,7 @@ const styles = {
     h1: { fontSize: 24, marginBottom: 8 },
     small: { fontSize: 14, color: '#555' },
     warning: { background: '#fff7e0', border: '1px solid #e6c200', borderRadius: 8, padding: 16, margin: '16px 0' },
+    promises: { margin: '0 0 16px', paddingRight: 20, lineHeight: 1.8 },
     thread: { display: 'flex', flexDirection: 'column', gap: 12, minHeight: 240, margin: '16px 0' },
     userBubble: { alignSelf: 'flex-start', background: '#e8f0fe', borderRadius: 12, padding: '10px 14px', whiteSpace: 'pre-wrap' },
     assistantBubble: { alignSelf: 'flex-end', background: '#f3f3f3', borderRadius: 12, padding: '10px 14px', whiteSpace: 'pre-wrap' },
