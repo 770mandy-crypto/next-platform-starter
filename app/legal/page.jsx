@@ -13,6 +13,17 @@ const PROMISES = [
     'השאלות שאתה שולח נשלחות לספק מודל ה-AI כדי לקבל תשובה.'
 ];
 
+// Keep in step with LEGAL_DAILY_LIMIT in app/api/legal/route.js.
+const DAILY_LIMIT = 30;
+
+// Ordinary questions, shown to help a first-time visitor start. Clicking one only
+// fills the input; the visitor still sends it.
+const EXAMPLE_QUESTIONS = [
+    'הבעלים רוצה להעלות לי את השכירות. מה מותר לו?',
+    'קיבלתי פסק דין לפני שלושה שבועות. מתי אני צריך להגיש ערעור?',
+    'המעסיק פיטר אותי כשהייתי בהריון. זה חוקי?'
+];
+
 // Chat errors come back as codes; auth errors come back as Hebrew messages.
 const CHAT_ERRORS = {
     not_configured: 'השירות עדיין לא הופעל.',
@@ -207,7 +218,19 @@ function Assistant({ user, onLogout }) {
             <p style={styles.small}>{DISCLAIMER}</p>
 
             <div style={styles.thread} aria-live="polite">
-                {messages.length === 0 && <p style={styles.small}>ספר בקצרה מה קרה, ומה אתה רוצה להבין.</p>}
+                {messages.length === 0 && (
+                    <div>
+                        <p style={styles.small}>ספר בקצרה מה קרה, ומה אתה רוצה להבין. עד {DAILY_LIMIT} שאלות ביום.</p>
+                        <p style={styles.small}>או התחל מאחת השאלות האלה:</p>
+                        <div style={styles.examples}>
+                            {EXAMPLE_QUESTIONS.map((q) => (
+                                <button key={q} type="button" onClick={() => setInput(q)} style={styles.example}>
+                                    {q}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                )}
                 {messages.map((m, i) => (
                     <div key={i} style={m.role === 'user' ? styles.userBubble : styles.assistantBubble}>
                         {m.content}
@@ -323,5 +346,7 @@ const styles = {
     error: { color: '#b00020' },
     linkButton: { marginTop: 32, background: 'none', border: 'none', color: '#b00020', textDecoration: 'underline', cursor: 'pointer', padding: 0, fontSize: 14 },
     deleteBox: { display: 'flex', flexDirection: 'column', gap: 8, marginTop: 32, padding: 16, border: '1px solid #b00020', borderRadius: 8 },
+    examples: { display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' },
+    example: { padding: '8px 12px', fontSize: 14, borderRadius: 8, border: '1px solid #ccc', background: '#fff', cursor: 'pointer', textAlign: 'right', fontFamily: 'inherit' },
     dangerButton: { padding: '10px 20px', fontSize: 16, borderRadius: 8, border: 'none', background: '#b00020', color: '#fff', cursor: 'pointer' }
 };
