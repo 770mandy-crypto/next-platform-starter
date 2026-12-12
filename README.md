@@ -380,6 +380,21 @@ response parsers against fixture payloads. No network access required.
 
 > The analysis is generated automatically and is not investment advice.
 
+## Stock watchlist (`/stocks`) and market analyst
+
+A watchlist of tickers you choose, saved in the browser. For each stock it shows the latest price, the change against the previous close, the change over a month, three months or a year, the 52-week range and a 30-day sparkline. Quotes come from the existing price providers (`lib/prices.js`), so they may be delayed. It refreshes every minute.
+
+Each row has an **הסבר** button. It asks the market analyst (`market-analyst` in `lib/agents/prompts.js`, also `.claude/agents/market-analyst.md`) to explain the stock with dated facts and sources, the risks, and what would change the picture. The analyst does not give buy, sell or hold verdicts, price targets of its own, or predictions. It says plainly that it is not a licensed adviser.
+
+**Setup:** the explanation needs `ANTHROPIC_API_KEY` set in the environment. Without it, the button shows a clear message instead of failing silently.
+
+**Checking the analyst's answers:**
+- `lib/agents/evals/market-analyst.json` holds 30 live check questions, each with what a good answer must and must not do.
+- `node lib/agents/evals/run.mjs` runs them against Claude and saves the answers to `market-analyst-results.json`. It needs `ANTHROPIC_API_KEY`.
+- `node lib/agents/evals/check.mjs market-analyst-results.json` flags the obvious failures: verdicts, price targets, and facts with no date or link. It does not replace reading the answers.
+
+**Limits:** this is research, not investment advice. Real-time quotes for every market need a paid data licence, which is not included. Giving personal buy or sell recommendations to the public requires a licence from the Israel Securities Authority (or equivalent elsewhere), so the analyst is built not to give them.
+
 ## Resources
 
 - Check out the [Next.js on Netlify docs](https://docs.netlify.com/frameworks/next-js/overview/)
