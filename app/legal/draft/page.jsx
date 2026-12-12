@@ -100,7 +100,7 @@ export default function DraftPage() {
     }
 
     return (
-        <main dir="rtl" style={styles.page}>
+        <main dir="rtl" style={styles.page} className="lg-rise">
             <div style={styles.topbar}>
                 <h1 style={styles.h1}>ניסוח טיוטה</h1>
                 <a href="/legal" style={styles.ghostLink}>חזרה לשיחה</a>
@@ -120,6 +120,7 @@ export default function DraftPage() {
                             aria-checked={type === t.id}
                             onClick={() => setType(t.id)}
                             style={type === t.id ? styles.typeOn : styles.type}
+                            className="lg-card"
                         >
                             <strong>{t.label}</strong>
                             <span style={styles.typeHint}>{t.hint}</span>
@@ -133,8 +134,9 @@ export default function DraftPage() {
                     maxLength={4000}
                     placeholder="ספרו מה קרה, מי הצדדים, מה אתם רוצים שהמסמך יבקש, ומה המועדים (עד 4000 תווים)."
                     style={styles.textarea}
+                    className="lg-input"
                 />
-                <button type="submit" disabled={busy || !details.trim()} style={styles.button}>
+                <button type="submit" disabled={busy || !details.trim()} style={styles.button} className="lg-btn">
                     {busy ? 'מנסח...' : 'צור טיוטה'}
                 </button>
             </form>
@@ -142,7 +144,7 @@ export default function DraftPage() {
             {error && <p style={styles.error}>{error}</p>}
 
             {draft && (
-                <section style={styles.result}>
+                <section style={styles.result} className="lg-rise">
                     <p style={styles.warn}>טיוטה לבדיקה של עורך דין. לא מסמך סופי.</p>
                     <div style={styles.draft}>{draft}</div>
                     <div style={styles.row}>

@@ -94,7 +94,7 @@ function AuthForm({ onSignedIn }) {
     }
 
     return (
-        <main dir="rtl" style={styles.authWrap}>
+        <main dir="rtl" style={styles.authWrap} className="lg-stagger">
             <section style={styles.authBrand} aria-hidden="false">
                 <div style={styles.scale}>⚖</div>
                 <h2 style={styles.brandTitle}>עוזר מידע משפטי</h2>
@@ -115,7 +115,7 @@ function AuthForm({ onSignedIn }) {
             <h1 style={styles.h1}>{mode === 'signup' ? 'יצירת חשבון' : 'ברוכים הבאים'}</h1>
             <p style={styles.small}>התחברו לחשבונכם כדי להתחיל.</p>
 
-            <form onSubmit={submit} style={styles.form}>
+            <form onSubmit={submit} style={styles.form} className="lg-form">
                 {mode === 'signup' && (
                     <input
                         value={name}
@@ -146,7 +146,7 @@ function AuthForm({ onSignedIn }) {
                     style={styles.input}
                 />
                 {error && <p style={styles.error}>{error}</p>}
-                <button type="submit" disabled={busy} style={styles.button}>
+                <button type="submit" disabled={busy} style={styles.button} className="lg-btn">
                     {mode === 'signup' ? 'הרשמה' : 'התחברות'}
                 </button>
             </form>
@@ -305,7 +305,7 @@ function Assistant({ user, onLogout }) {
     }
 
     return (
-        <main dir="rtl" style={styles.page}>
+        <main dir="rtl" style={styles.page} className="lg-rise">
             <div style={styles.topbar}>
                 <div>
                     <h1 style={styles.h1}>עוזר מידע משפטי</h1>
@@ -352,11 +352,15 @@ function Assistant({ user, onLogout }) {
                     </div>
                 )}
                 {messages.map((m, i) => (
-                    <div key={i} style={m.role === 'user' ? styles.userBubble : styles.assistantBubble}>
+                    <div key={i} className="lg-rise" style={m.role === 'user' ? styles.userBubble : styles.assistantBubble}>
                         {m.content}
                     </div>
                 ))}
-                {busy && <div style={styles.assistantBubble}>חושב...</div>}
+                {busy && (
+                    <div style={styles.assistantBubble} aria-label="העוזר מקליד">
+                        <span className="lg-typing"><span /><span /><span /></span>
+                    </div>
+                )}
             </div>
 
             {error && <p style={styles.error}>{error}</p>}
@@ -386,7 +390,7 @@ function Assistant({ user, onLogout }) {
                         placeholder="כתוב את השאלה שלך..."
                         style={styles.inputText}
                     />
-                    <button type="submit" disabled={busy || !input.trim()} style={styles.sendRound} aria-label="שלח">
+                    <button type="submit" disabled={busy || !input.trim()} style={styles.sendRound} className="lg-btn" aria-label="שלח">
                         ➤
                     </button>
                 </div>

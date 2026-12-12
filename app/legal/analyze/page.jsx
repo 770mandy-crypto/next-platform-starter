@@ -117,7 +117,7 @@ export default function AnalyzePage() {
     }
 
     return (
-        <main dir="rtl" style={styles.page}>
+        <main dir="rtl" style={styles.page} className="lg-rise">
             <div style={styles.topbar}>
                 <h1 style={styles.h1}>ניתוח מסמך</h1>
                 <a href="/legal" style={styles.ghostLink}>חזרה לשיחה</a>
@@ -141,9 +141,10 @@ export default function AnalyzePage() {
                     rows={10}
                     placeholder="או הדביקו כאן את הטקסט של המסמך (עד 20,000 תווים)."
                     style={styles.textarea}
+                    className="lg-input"
                 />
                 <p style={styles.muted}>{text.length.toLocaleString('he-IL')} / {MAX_CHARS.toLocaleString('he-IL')} תווים</p>
-                <button type="submit" disabled={busy || !text.trim()} style={styles.button}>
+                <button type="submit" disabled={busy || !text.trim()} style={styles.button} className="lg-btn">
                     {busy ? 'מנתח...' : 'נתח מסמך'}
                 </button>
             </form>
@@ -151,7 +152,7 @@ export default function AnalyzePage() {
             {error && <p style={styles.error}>{error}</p>}
 
             {result && (
-                <section style={styles.result}>
+                <section style={styles.result} className="lg-rise">
                     <p style={styles.warn}>קריאה כללית. לבדוק מול עורך דין לפני חתימה.</p>
                     <div style={styles.draft}>{result}</div>
                 </section>

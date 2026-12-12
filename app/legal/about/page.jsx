@@ -31,7 +31,7 @@ const LIMITS = [
 
 export default function LegalAboutPage() {
     return (
-        <main dir="rtl" style={styles.landing}>
+        <main dir="rtl" style={styles.landing} className="lg-rise">
             <header style={styles.nav}>
                 <div style={styles.navBrand}>
                     <span style={styles.navScale}>⚖</span>
@@ -40,7 +40,7 @@ export default function LegalAboutPage() {
                 <nav style={styles.navLinks} aria-label="ניווט">
                     <a href="/legal/privacy" style={styles.navLink}>מדיניות פרטיות</a>
                     <a href="/legal" style={styles.navOutline}>התחברות</a>
-                    <a href="/legal" style={styles.navGold}>התחל עכשיו</a>
+                    <a href="/legal" style={styles.navGold} className="lg-btn">התחל עכשיו</a>
                 </nav>
             </header>
 
@@ -55,8 +55,8 @@ export default function LegalAboutPage() {
                         ולא נותן ייעוץ משפטי מחייב.
                     </p>
                     <div style={styles.cta}>
-                        <a href="/legal" style={styles.navGold}>התחל עכשיו</a>
-                        <a href="/legal/privacy" style={styles.heroGhost}>מדיניות פרטיות</a>
+                        <a href="/legal" style={styles.navGold} className="lg-btn">התחל עכשיו</a>
+                        <a href="/legal/privacy" style={styles.heroGhost} className="lg-btn">מדיניות פרטיות</a>
                     </div>
                 </div>
                 <div style={styles.heroArt} aria-hidden="true">⚖</div>
@@ -64,23 +64,23 @@ export default function LegalAboutPage() {
 
             <section style={styles.features}>
                 <h2 style={styles.featuresTitle}>מה אפשר לעשות עם העוזר</h2>
-                <div style={styles.featureGrid}>
-                    <div style={styles.featureCard}>
+                <div style={styles.featureGrid} className="lg-stagger">
+                    <div style={styles.featureCard} className="lg-card">
                         <div style={styles.featureIcon}>📖</div>
                         <h3 style={styles.featureName}>הסבר הדין</h3>
                         <p style={styles.featureText}>שכירות, עבודה, צרכנות, תעבורה ועוד, בשפה פשוטה.</p>
                     </div>
-                    <div style={styles.featureCard}>
+                    <div style={styles.featureCard} className="lg-card">
                         <div style={styles.featureIcon}>🔍</div>
                         <h3 style={styles.featureName}>ניתוח מסמך</h3>
                         <p style={styles.featureText}>מסמך טקסט (.txt) או הדבקה, ושאלה עליו. בלי מאגר פסיקה חיצוני.</p>
                     </div>
-                    <div style={styles.featureCard}>
+                    <div style={styles.featureCard} className="lg-card">
                         <div style={styles.featureIcon}>✍️</div>
                         <h3 style={styles.featureName}>טיוטה</h3>
                         <p style={styles.featureText}>נוסח ראשוני למכתב או לפנייה, לבדיקה של עורך דין לפני שימוש.</p>
                     </div>
-                    <div style={styles.featureCard}>
+                    <div style={styles.featureCard} className="lg-card">
                         <div style={styles.featureIcon}>⚠️</div>
                         <h3 style={styles.featureName}>מתי לפנות לעורך דין</h3>
                         <p style={styles.featureText}>מועדים דחופים, סכנה, או מסמך חתום שצריך בדיקה מקצועית.</p>
@@ -116,7 +116,7 @@ export default function LegalAboutPage() {
             </ul>
 
             <div style={styles.cta}>
-                <a href="/legal" style={styles.button}>להתחיל שיחה</a>
+                <a href="/legal" style={styles.button} className="lg-btn">להתחיל שיחה</a>
             </div>
 
             <p style={styles.small}>
