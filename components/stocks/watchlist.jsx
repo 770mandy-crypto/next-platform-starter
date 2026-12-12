@@ -1,0 +1,152 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { Sparkline } from 'components/bot/sparkline';
+import { MAX_WATCHLIST, parseSymbols } from 'lib/watchlist';
+
+const STORAGE_KEY = 'stocks-watchlist';
+const REFRESH_MS = 60_000;
+
+const DEFAULT_LIST = ['AAPL', 'MSFT', 'NVDA'];
+
+function formatNumber(value, digits = 2) {
+    if (!Number.isFinite(value)) return '—';
+    return value.toLocaleString('he-IL', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+export function StockWatchlist() {
+    const [symbols, setSymbols] = useState(DEFAULT_LIST);
+    const [input, setInput] = useState('');
+    const [quotes, setQuotes] = useState([]);
+    const [failures, setFailures] = useState([]);
+    const [error, setError] = useState(null);
+    const [loadedAt, setLoadedAt] = useState(null);
+
+    // Load the saved list once on the client.
+    useEffect(() => {
+        try {
+            const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null');
+            if (Array.isArray(saved) && saved.length) setSymbols(saved.slice(0, MAX_WATCHLIST));
+        } catch {
+            // A corrupt saved list falls back to the default.
+        }
+    }, []);
+
+    useEffect(() => {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(symbols));
+    }, [symbols]);
+
+    useEffect(() => {
+        if (symbols.length === 0) {
+            setQuotes([]);
+            setFailures([]);
+            return undefined;
+        }
+        let cancelled = false;
+        async function load() {
+            try {
+                const res = await fetch(`/api/stocks?symbols=${encodeURIComponent(symbols.join(','))}`, { cache: 'no-store' });
+                const data = await res.json();
+                if (cancelled) return;
+                if (!res.ok) {
+                    setError(data.error ?? 'טעינת הנתונים נכשלה.');
+                    return;
+                }
+                setError(null);
+                setQuotes(data.quotes);
+                setFailures(data.failures);
+                setLoadedAt(new Date(data.fetchedAt));
+            } catch {
+                if (!cancelled) setError('אין חיבור לשרת. ננסה שוב בעוד דקה.');
+            }
+        }
+        load();
+        const timer = setInterval(load, REFRESH_MS);
+        return () => {
+            cancelled = true;
+            clearInterval(timer);
+        };
+    }, [symbols]);
+
+    function addSymbols(event) {
+        event.preventDefault();
+        const added = parseSymbols(input);
+        const merged = [...new Set([...symbols, ...added])].slice(0, MAX_WATCHLIST);
+        setSymbols(merged);
+        setInput('');
+    }
+
+    function remove(symbol) {
+        setSymbols((current) => current.filter((s) => s !== symbol));
+    }
+
+    return (
+        <section className="mt-6">
+            <form onSubmit={addSymbols} className="flex gap-2">
+                <input
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                    placeholder="טיקר, למשל NVDA"
+                    dir="ltr"
+                    className="flex-1 rounded border border-slate-300 px-3 py-2"
+                    aria-label="טיקר למניה"
+                />
+                <button type="submit" className="rounded bg-slate-900 px-4 py-2 text-white">
+                    הוסף
+                </button>
+            </form>
+
+            {error && <p className="mt-4 text-red-700">{error}</p>}
+
+            <div className="mt-6 overflow-x-auto">
+                <table className="w-full text-sm">
+                    <thead className="text-right text-slate-600">
+                        <tr>
+                            <th className="py-2">מניה</th>
+                            <th>מחיר</th>
+                            <th>שינוי</th>
+                            <th>טווח 52 שבועות</th>
+                            <th>מגמה</th>
+                            <th />
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {quotes.map((q) => {
+                            const up = (q.change ?? 0) >= 0;
+                            return (
+                                <tr key={q.symbol} className="border-t border-slate-200">
+                                    <td className="py-3 font-medium" dir="ltr">
+                                        {q.symbol}
+                                        {q.currency && <span className="ms-2 text-xs text-slate-500">{q.currency}</span>}
+                                    </td>
+                                    <td>{formatNumber(q.price)}</td>
+                                    <td className={up ? 'text-emerald-700' : 'text-red-700'} dir="ltr">
+                                        {formatNumber(q.change)} ({formatNumber(q.changePct)}%)
+                                    </td>
+                                    <td dir="ltr">
+                                        {formatNumber(q.low52)} – {formatNumber(q.high52)}
+                                    </td>
+                                    <td className="w-40">
+                                        <Sparkline values={q.sparkline} width={140} height={36} />
+                                    </td>
+                                    <td>
+                                        <button type="button" onClick={() => remove(q.symbol)} className="text-slate-500 underline">
+                                            הסר
+                                        </button>
+                                    </td>
+                                </tr>
+                            );
+                        })}
+                    </tbody>
+                </table>
+            </div>
+
+            {failures.length > 0 && (
+                <p className="mt-4 text-sm text-amber-800">
+                    לא הצלחתי לטעון: {failures.map((f) => f.symbol).join(', ')}. בדוק שהטיקר נכון.
+                </p>
+            )}
+            {loadedAt && <p className="mt-4 text-xs text-slate-500">עודכן: {loadedAt.toLocaleTimeString('he-IL')}</p>}
+        </section>
+    );
+}
