@@ -49,6 +49,7 @@ export function StockWatchlist() {
                 try {
                     const res = await fetch('/api/stocks/watchlist', { cache: 'no-store' });
                     if (res.ok) list = (await res.json()).symbols;
+                    else user = null; // not in the beta: keep the list in this browser
                 } catch {
                     list = null;
                 }

@@ -3,6 +3,8 @@ import { isAgentChatConfigured, streamAgentReply } from 'lib/agents/chat';
 import { buildExplainRequest, explainSymbol } from 'lib/stocks-explain';
 import { fetchHistory } from 'lib/prices';
 import { summariseQuote } from 'lib/watchlist';
+import { requireUser } from 'lib/pilot/http';
+import { isStocksBetaUser } from 'lib/stocks-beta';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
@@ -11,6 +13,17 @@ export const maxDuration = 120;
 // Asks the market analyst to explain one stock, with the figures we already
 // have. Returns the text and the sources it read.
 export async function GET(request) {
+    // Explanations cost AI calls, so they are for the closed beta only.
+    let user;
+    try {
+        user = await requireUser(request);
+    } catch {
+        return NextResponse.json({ error: 'ההסבר זמין לבטא סגורה בלבד. התחבר כדי להמשיך.' }, { status: 401 });
+    }
+    if (!isStocksBetaUser(user)) {
+        return NextResponse.json({ error: 'ההסבר זמין לבטא סגורה בלבד.' }, { status: 403 });
+    }
+
     const symbol = explainSymbol(request.nextUrl.searchParams.get('symbol') ?? '');
     if (!symbol) {
         return NextResponse.json({ error: 'טיקר לא תקין.' }, { status: 400 });
