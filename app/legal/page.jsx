@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 const DISCLAIMER =
     'המידע כאן הוא מידע כללי בלבד ואינו מהווה ייעוץ משפטי. השירות אינו עורך דין ואינו מחליף ייצוג משפטי. לפני החלטה חשובה, פנה לעורך דין מוסמך.';
@@ -165,8 +165,44 @@ function Assistant({ user, onLogout }) {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [doc, setDoc] = useState(null); // { name, text } of an attached .txt or pasted file
+    const [voiceOk, setVoiceOk] = useState(false);
+    const [listening, setListening] = useState(false);
+    const recognitionRef = useRef(null);
     const [historyOn, setHistoryOn] = useState(false); // off by default: nothing is stored unless the user turns it on
     const [historyNote, setHistoryNote] = useState('');
+
+    useEffect(() => {
+        setVoiceOk(Boolean(window.SpeechRecognition || window.webkitSpeechRecognition));
+        return () => recognitionRef.current?.abort();
+    }, []);
+
+    // Voice input: the browser's own speech recognition, Hebrew. The text goes into the question box.
+    function toggleVoice() {
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SR) return;
+        if (listening) {
+            recognitionRef.current?.stop();
+            return;
+        }
+        const rec = new SR();
+        rec.lang = 'he-IL';
+        rec.interimResults = true;
+        rec.continuous = false;
+        const base = input.trim() ? `${input.trim()} ` : '';
+        rec.onresult = (event) => {
+            let text = '';
+            for (let i = 0; i < event.results.length; i++) text += event.results[i][0].transcript;
+            setInput(base + text);
+        };
+        rec.onend = () => setListening(false);
+        rec.onerror = () => {
+            setListening(false);
+            setError('לא הצלחתי לזהות את הקול. אפשר לנסות שוב או להקליד.');
+        };
+        recognitionRef.current = rec;
+        setListening(true);
+        rec.start();
+    }
 
     // Load saved history when the assistant opens (empty when history is off).
     useEffect(() => {
@@ -382,6 +418,18 @@ function Assistant({ user, onLogout }) {
                             <input type="file" accept=".txt,text/plain" onChange={attach} style={{ display: 'none' }} />
                         </label>
                     )}
+                    {voiceOk && (
+                        <button
+                            type="button"
+                            onClick={toggleVoice}
+                            className="lg-btn"
+                            aria-label={listening ? 'עצור הקלטה' : 'הקלט שאלה'}
+                            aria-pressed={listening}
+                            style={listening ? styles.micOn : styles.mic}
+                        >
+                            🎙
+                        </button>
+                    )}
                     <textarea
                         value={input}
                         onChange={(e) => setInput(e.target.value)}
@@ -498,6 +546,8 @@ const styles = {
     brandText: { fontSize: 17, color: '#c9c4ba' },
     authCard: { flex: '1 1 340px', maxWidth: 440, background: 'rgba(23,23,27,0.9)', border: '1px solid #3a3020', borderRadius: 18, padding: 28, boxShadow: '0 20px 60px rgba(0,0,0,0.5)' },
     authNote: { fontSize: 13, color: '#a7a29a', borderTop: '1px solid #2a2a30', marginTop: 20, paddingTop: 14 },
+    mic: { width: 42, height: 42, borderRadius: '50%', border: '1px solid #2a2a30', background: 'transparent', color: '#f2efe8', fontSize: 18, cursor: 'pointer', flexShrink: 0 },
+    micOn: { width: 42, height: 42, borderRadius: '50%', border: '1px solid #e5484d', background: '#3a1516', color: '#fff', fontSize: 18, cursor: 'pointer', flexShrink: 0 },
     status: { display: 'inline-block', marginTop: 4, fontSize: 13, color: '#7fd18b' },
     inputBar: { display: 'flex', alignItems: 'center', gap: 8, background: '#17171b', border: '1px solid #2a2a30', borderRadius: 999, padding: '6px 8px' },
     inputText: { flex: 1, minHeight: 36, maxHeight: 140, padding: '8px 4px', fontSize: 16, border: 'none', outline: 'none', background: 'transparent', color: '#f2efe8', fontFamily: 'inherit', resize: 'none' },

@@ -51,6 +51,12 @@ export default function PrivacyPage() {
                 (<em>[לאמת מול תנאי ה-API הנוכחיים]</em>).
             </p>
 
+            <p>
+                <strong>הקלטה קולית:</strong> כפתור המיקרופון בצ׳אט משתמש בשירות הזיהוי הקולי של הדפדפן שלך, ואינו
+                פועל בשרתים שלנו. אנחנו לא שומרים הקלטות, ואנחנו מקבלים רק את הטקסט שהדפדפן מזהה. לפי הדפדפן, הקול עשוי
+                להישלח לשירות של יצרן הדפדפן (למשל, Google ב-Chrome). בדפדפן שאינו תומך בזיהוי קולי הכפתור לא מוצג.
+            </p>
+
             <h2 style={styles.h2}>4. עוגיות</h2>
             <p>
                 השירות משתמש בעוגיה אחת בלבד, בשם <code>legal_session</code>. היא נדרשת כדי להישאר מחובר, היא לא
@@ -121,9 +127,9 @@ export default function PrivacyPage() {
 }
 
 const styles = {
-    page: { maxWidth: 720, margin: '0 auto', padding: '24px 16px', fontFamily: 'system-ui, sans-serif', lineHeight: 1.7 },
-    draft: { background: '#fff7e0', border: '1px solid #e6c200', borderRadius: 8, padding: '8px 12px', fontSize: 14 },
-    h1: { fontSize: 26, margin: '16px 0 4px' },
-    h2: { fontSize: 19, margin: '24px 0 8px' },
+    page: { minHeight: '100vh', background: '#0c0c0e', color: '#f2efe8', maxWidth: 720, margin: '0 auto', padding: '24px 16px', fontFamily: 'system-ui, sans-serif', lineHeight: 1.7 },
+    draft: { background: '#2a2412', border: '1px solid #d4a64a', borderRadius: 10, padding: '8px 12px', fontSize: 14, color: '#f2efe8' },
+    h1: { fontSize: 26, margin: '16px 0 4px', color: '#d4a64a' },
+    h2: { fontSize: 19, margin: '24px 0 8px', color: '#d4a64a' },
     ul: { paddingRight: 20 }
 };
