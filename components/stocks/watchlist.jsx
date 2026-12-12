@@ -2,12 +2,18 @@
 
 import { useEffect, useState } from 'react';
 import { Sparkline } from 'components/bot/sparkline';
-import { MAX_WATCHLIST, parseSymbols } from 'lib/watchlist';
+import { MAX_WATCHLIST, parseSymbols, rangeChange } from 'lib/watchlist';
 
 const STORAGE_KEY = 'stocks-watchlist';
 const REFRESH_MS = 60_000;
 
 const DEFAULT_LIST = ['AAPL', 'MSFT', 'NVDA'];
+
+const RANGES = [
+    { days: 30, label: 'חודש' },
+    { days: 90, label: '3 חודשים' },
+    { days: 365, label: 'שנה' }
+];
 
 function formatNumber(value, digits = 2) {
     if (!Number.isFinite(value)) return '—';
@@ -22,6 +28,7 @@ export function StockWatchlist() {
     const [error, setError] = useState(null);
     const [loadedAt, setLoadedAt] = useState(null);
     const [explanation, setExplanation] = useState(null);
+    const [range, setRange] = useState(RANGES[0].days);
 
     // Load the saved list once on the client.
     useEffect(() => {
@@ -110,6 +117,19 @@ export function StockWatchlist() {
                 </button>
             </form>
 
+            <div className="mt-4 flex gap-2 text-sm">
+                {RANGES.map((r) => (
+                    <button
+                        key={r.days}
+                        type="button"
+                        onClick={() => setRange(r.days)}
+                        className={`rounded px-3 py-1 ${range === r.days ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'}`}
+                    >
+                        {r.label}
+                    </button>
+                ))}
+            </div>
+
             {error && <p className="mt-4 text-red-700">{error}</p>}
 
             <div className="mt-6 overflow-x-auto">
@@ -120,6 +140,7 @@ export function StockWatchlist() {
                             <th>מחיר</th>
                             <th>שינוי</th>
                             <th>טווח 52 שבועות</th>
+                            <th>שינוי בתקופה</th>
                             <th>מגמה</th>
                             <th />
                         </tr>
@@ -139,6 +160,12 @@ export function StockWatchlist() {
                                     </td>
                                     <td dir="ltr">
                                         {formatNumber(q.low52)} – {formatNumber(q.high52)}
+                                    </td>
+                                    <td dir="ltr" className={rangeChange(q.history, range).change >= 0 ? 'text-emerald-700' : 'text-red-700'}>
+                                        {(() => {
+                                            const r = rangeChange(q.history, range);
+                                            return r.changePct == null ? '—' : `${formatNumber(r.changePct)}%`;
+                                        })()}
                                     </td>
                                     <td className="w-40">
                                         <Sparkline values={q.sparkline} width={140} height={36} />
