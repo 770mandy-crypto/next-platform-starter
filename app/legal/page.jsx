@@ -411,6 +411,24 @@ function Assistant({ user, onLogout }) {
                         </p>
                     </div>
                 ) : null}
+                <div style={styles.quickRow} role="group" aria-label="קיצורי דרך">
+                    <button type="button" className="lg-card" style={styles.quick} onClick={() => setInput('הסבר לי בשפה פשוטה את הזכויות שלי במצב הזה: ')}>
+                        <strong>קבל ייעוץ כללי</strong>
+                        <span style={styles.quickHint}>הסבר בשפה פשוטה</span>
+                    </button>
+                    <a className="lg-card" style={styles.quick} href="/legal/draft">
+                        <strong>נסח מכתב</strong>
+                        <span style={styles.quickHint}>טיוטה לבדיקה</span>
+                    </a>
+                    <a className="lg-card" style={styles.quick} href="/legal/analyze">
+                        <strong>נתח מסמך</strong>
+                        <span style={styles.quickHint}>קריאה כללית של טקסט</span>
+                    </a>
+                    <button type="button" className="lg-card" style={styles.quick} onClick={() => setInput('איזה סוג מקורות כדאי לחפש בנושא הזה, ואיפה (נבו, תקדין, אתר הממשלה)? ')}>
+                        <strong>מצא מקורות</strong>
+                        <span style={styles.quickHint}>הכוונה לחיפוש, לא פסיקה מאומתת</span>
+                    </button>
+                </div>
                 <div style={styles.inputBar}>
                     {!doc && (
                         <label style={styles.attachRound} title="צרף מסמך (.txt)" aria-label="צרף מסמך (.txt)">
@@ -546,6 +564,9 @@ const styles = {
     brandText: { fontSize: 17, color: '#c9c4ba' },
     authCard: { flex: '1 1 340px', maxWidth: 440, background: 'rgba(23,23,27,0.9)', border: '1px solid #3a3020', borderRadius: 18, padding: 28, boxShadow: '0 20px 60px rgba(0,0,0,0.5)' },
     authNote: { fontSize: 13, color: '#a7a29a', borderTop: '1px solid #2a2a30', marginTop: 20, paddingTop: 14 },
+    quickRow: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8, margin: '4px 0 8px' },
+    quick: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2, padding: '10px 12px', borderRadius: 12, border: '1px solid #2a2a30', background: '#17171b', color: '#f2efe8', cursor: 'pointer', textAlign: 'right', textDecoration: 'none', fontFamily: 'inherit', fontSize: 14 },
+    quickHint: { fontSize: 12, color: '#a7a29a' },
     mic: { width: 42, height: 42, borderRadius: '50%', border: '1px solid #2a2a30', background: 'transparent', color: '#f2efe8', fontSize: 18, cursor: 'pointer', flexShrink: 0 },
     micOn: { width: 42, height: 42, borderRadius: '50%', border: '1px solid #e5484d', background: '#3a1516', color: '#fff', fontSize: 18, cursor: 'pointer', flexShrink: 0 },
     status: { display: 'inline-block', marginTop: 4, fontSize: 13, color: '#7fd18b' },
