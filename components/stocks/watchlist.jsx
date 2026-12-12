@@ -21,6 +21,7 @@ export function StockWatchlist() {
     const [failures, setFailures] = useState([]);
     const [error, setError] = useState(null);
     const [loadedAt, setLoadedAt] = useState(null);
+    const [explanation, setExplanation] = useState(null);
 
     // Load the saved list once on the client.
     useEffect(() => {
@@ -78,6 +79,19 @@ export function StockWatchlist() {
 
     function remove(symbol) {
         setSymbols((current) => current.filter((s) => s !== symbol));
+        if (explanation?.symbol === symbol) setExplanation(null);
+    }
+
+    async function explain(symbol) {
+        setExplanation({ symbol, loading: true });
+        try {
+            const res = await fetch(`/api/stocks/explain?symbol=${encodeURIComponent(symbol)}`, { cache: 'no-store' });
+            const data = await res.json();
+            if (!res.ok) setExplanation({ symbol, error: data.error ?? 'ההסבר נכשל.' });
+            else setExplanation({ symbol, ...data });
+        } catch {
+            setExplanation({ symbol, error: 'אין חיבור לשרת. נסה שוב.' });
+        }
     }
 
     return (
@@ -129,8 +143,11 @@ export function StockWatchlist() {
                                     <td className="w-40">
                                         <Sparkline values={q.sparkline} width={140} height={36} />
                                     </td>
-                                    <td>
-                                        <button type="button" onClick={() => remove(q.symbol)} className="text-slate-500 underline">
+                                    <td className="whitespace-nowrap">
+                                        <button type="button" onClick={() => explain(q.symbol)} className="ms-3 text-blue-700 underline">
+                                            הסבר
+                                        </button>
+                                        <button type="button" onClick={() => remove(q.symbol)} className="ms-3 text-slate-500 underline">
                                             הסר
                                         </button>
                                     </td>
@@ -146,6 +163,38 @@ export function StockWatchlist() {
                     לא הצלחתי לטעון: {failures.map((f) => f.symbol).join(', ')}. בדוק שהטיקר נכון.
                 </p>
             )}
+            {explanation && (
+                <div className="mt-6 rounded border border-slate-200 bg-slate-50 p-4">
+                    <div className="flex items-center justify-between">
+                        <h2 className="font-bold" dir="ltr">
+                            {explanation.symbol}
+                        </h2>
+                        <button type="button" onClick={() => setExplanation(null)} className="text-sm text-slate-500 underline">
+                            סגור
+                        </button>
+                    </div>
+                    {explanation.loading && <p className="mt-3 text-slate-600">מכין הסבר. זה יכול לקחת כמה רגעים...</p>}
+                    {explanation.error && <p className="mt-3 text-red-700">{explanation.error}</p>}
+                    {explanation.text && (
+                        <>
+                            <p className="mt-3 whitespace-pre-line leading-7">{explanation.text}</p>
+                            {explanation.sources?.length > 0 && (
+                                <ul className="mt-4 list-disc ps-5 text-sm">
+                                    {explanation.sources.map((s) => (
+                                        <li key={s.url}>
+                                            <a href={s.url} target="_blank" rel="noreferrer noopener" className="text-blue-700 underline">
+                                                {s.title || s.url}
+                                            </a>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                            <p className="mt-4 text-xs text-slate-500">זהו הסבר ואינו ייעוץ השקעות. בדוק את המחיר מול הברוקר שלך.</p>
+                        </>
+                    )}
+                </div>
+            )}
+
             {loadedAt && <p className="mt-4 text-xs text-slate-500">עודכן: {loadedAt.toLocaleTimeString('he-IL')}</p>}
         </section>
     );
