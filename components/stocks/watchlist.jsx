@@ -30,19 +30,60 @@ export function StockWatchlist() {
     const [explanation, setExplanation] = useState(null);
     const [range, setRange] = useState(RANGES[0].days);
 
-    // Load the saved list once on the client.
+    const [account, setAccount] = useState(null);
+    const [synced, setSynced] = useState(false);
+
+    // Load the list once: from the account when signed in, otherwise from this browser.
     useEffect(() => {
-        try {
-            const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null');
-            if (Array.isArray(saved) && saved.length) setSymbols(saved.slice(0, MAX_WATCHLIST));
-        } catch {
-            // A corrupt saved list falls back to the default.
-        }
+        let cancelled = false;
+        (async () => {
+            let user = null;
+            try {
+                const me = await fetch('/api/pilot/auth/me', { cache: 'no-store' }).then((r) => r.json());
+                user = me.user ?? null;
+            } catch {
+                user = null;
+            }
+            let list = null;
+            if (user) {
+                try {
+                    const res = await fetch('/api/stocks/watchlist', { cache: 'no-store' });
+                    if (res.ok) list = (await res.json()).symbols;
+                } catch {
+                    list = null;
+                }
+            } else {
+                try {
+                    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null');
+                    if (Array.isArray(saved)) list = saved;
+                } catch {
+                    list = null;
+                }
+            }
+            if (cancelled) return;
+            setAccount(user);
+            if (Array.isArray(list) && list.length) setSymbols(list.slice(0, MAX_WATCHLIST));
+            setSynced(true);
+        })();
+        return () => {
+            cancelled = true;
+        };
     }, []);
 
+    // Save every change: to the account when signed in, otherwise to this browser.
+    // Nothing is saved before the first load, so the default list cannot overwrite a saved one.
     useEffect(() => {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(symbols));
-    }, [symbols]);
+        if (!synced) return;
+        if (account) {
+            fetch('/api/stocks/watchlist', {
+                method: 'PUT',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ symbols })
+            }).catch(() => {});
+        } else {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(symbols));
+        }
+    }, [symbols, synced, account]);
 
     useEffect(() => {
         if (symbols.length === 0) {
@@ -129,6 +170,10 @@ export function StockWatchlist() {
                     </button>
                 ))}
             </div>
+
+            <p className="mt-3 text-xs text-slate-500">
+                {account ? `הרשימה נשמרת בחשבון שלך (${account.name ?? account.email ?? ''}).` : (<>הרשימה נשמרת בדפדפן הזה בלבד. <a href="/pilot" className="underline">התחבר</a> כדי לשמור אותה בחשבון.</>)}
+            </p>
 
             {error && <p className="mt-4 text-red-700">{error}</p>}
 
