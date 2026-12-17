@@ -350,6 +350,7 @@ function Assistant({ user, onLogout }) {
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                     <a href="/legal/draft" style={styles.tab}>ניסוח טיוטה</a>
                     <a href="/legal/analyze" style={styles.tab}>ניתוח מסמך</a>
+                    <a href="/legal/cases" style={styles.tab}>תיקים</a>
                     <button onClick={onLogout} style={styles.tab}>
                         התנתק ({user.name})
                     </button>
