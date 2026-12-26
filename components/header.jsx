@@ -16,6 +16,7 @@ const navItems = [
     { linkText: 'Image CDN', href: '/image-cdn' },
     { linkText: 'Edge Function', href: '/edge' },
     { linkText: 'Blobs', href: '/blobs' },
+    { linkText: '🛵 ווילי אקספרס', href: '/delivery' },
     { linkText: 'Classics', href: '/classics' },
     { linkText: 'Middleware', href: '/middleware' },
     { linkText: 'Routing', href: '/routing' }
