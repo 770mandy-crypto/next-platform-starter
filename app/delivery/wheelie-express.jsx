@@ -84,25 +84,34 @@ export function WheelieExpress() {
     const [phase, setPhase] = useState('menu'); // menu | playing
     const [hud, setHud] = useState(null);
     const [error, setError] = useState(false);
+    const [ready, setReady] = useState(false);
 
     useEffect(() => {
         const loaded = loadSave();
         setSave(loaded);
         gameRef.current = newGame(loaded);
-        try {
-            sceneRef.current = createScene(canvasRef.current);
-        } catch {
-            setError(true);
-            return;
-        }
-        const scene = sceneRef.current;
-        const resize = () => scene.resize();
-        resize();
-        scene.draw(gameRef.current, 1);
-        window.addEventListener('resize', resize);
+        // Development only: lets automated checks reach the game state.
+        if (process.env.NODE_ENV === 'development') window.__wheelie = gameRef.current;
+        let gone = false;
+        const resize = () => sceneRef.current?.resize();
+        createScene(canvasRef.current)
+            .then((scene) => {
+                if (gone) return scene.dispose();
+                sceneRef.current = scene;
+                resize();
+                scene.draw(gameRef.current, 0.016);
+                setReady(true);
+                window.addEventListener('resize', resize);
+            })
+            .catch((e) => {
+                console.error(e);
+                if (!gone) setError(true);
+            });
         return () => {
+            gone = true;
             window.removeEventListener('resize', resize);
-            scene.dispose();
+            sceneRef.current?.dispose();
+            sceneRef.current = null;
         };
     }, []);
 
@@ -240,9 +249,11 @@ export function WheelieExpress() {
             {phase === 'menu' && (
                 <div className="absolute inset-0 overflow-y-auto bg-slate-950/70 p-4">
                     <div className="mx-auto my-4 max-w-md space-y-4 rounded-2xl bg-slate-900 p-5 text-center">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src="/models/poster.jpg" alt="" className="aspect-video w-full rounded-xl object-cover" />
                         <h1>🛵 ווילי אקספרס</h1>
                         {error ? (
-                            <p>הדפדפן הזה לא מצליח להציג תלת־ממד. נסו דפדפן אחר או הפעילו האצת חומרה.</p>
+                            <p>לא הצלחנו לטעון את התלת־ממד. רעננו את הדף, או נסו דפדפן אחר.</p>
                         ) : (
                             <>
                                 <p className="text-sm text-slate-300">
@@ -266,14 +277,14 @@ export function WheelieExpress() {
                                 </div>
                                 <button
                                     type="button"
-                                    disabled={!save}
+                                    disabled={!ready}
                                     onClick={(e) => {
                                         e.currentTarget.blur();
                                         setPhase('playing');
                                     }}
                                     className="w-full rounded-xl bg-emerald-500 py-3 text-xl font-bold text-slate-950"
                                 >
-                                    {hud ? 'ממשיכים' : 'יוצאים למשלוח'}
+                                    {!ready ? 'טוען את העולם…' : hud ? 'ממשיכים' : 'יוצאים למשלוח'}
                                 </button>
                             </>
                         )}
