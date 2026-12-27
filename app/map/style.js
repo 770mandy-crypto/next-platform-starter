@@ -4,6 +4,8 @@ const NAME = ['coalesce', ['get', 'name:he'], ['get', 'name']];
 const FONT = ['Noto Sans Regular'];
 const HALO = { 'text-color': '#ffffff', 'text-halo-color': '#0f172a', 'text-halo-width': 1.6 };
 
+export const DRIVABLE = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service'];
+
 export const STYLE = {
     version: 8,
     glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
@@ -31,17 +33,51 @@ export const STYLE = {
         { id: 'ground', type: 'background', paint: { 'background-color': '#b9a98a' } },
         { id: 'satellite', type: 'raster', source: 'satellite' },
         {
+            id: 'sidewalks',
+            type: 'line',
+            source: 'osm',
+            'source-layer': 'transportation',
+            minzoom: 17,
+            filter: ['match', ['get', 'class'], DRIVABLE, true, false],
+            layout: { 'line-cap': 'round', 'line-join': 'round' },
+            paint: { 'line-color': '#c9c3b6', 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 17, 20, 22, 640] }
+        },
+        {
+            id: 'curbs',
+            type: 'line',
+            source: 'osm',
+            'source-layer': 'transportation',
+            minzoom: 18,
+            filter: ['match', ['get', 'class'], DRIVABLE, true, false],
+            layout: { 'line-cap': 'round', 'line-join': 'round' },
+            paint: { 'line-color': '#f1f5f9', 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 17, 16, 22, 484] }
+        },
+        {
             id: 'roads',
             type: 'line',
             source: 'osm',
             'source-layer': 'transportation',
             minzoom: 12,
-            filter: ['match', ['get', 'class'], ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor'], true, false],
+            filter: ['match', ['get', 'class'], DRIVABLE, true, false],
             layout: { 'line-cap': 'round', 'line-join': 'round' },
             paint: {
-                'line-color': '#f8fafc',
-                'line-opacity': 0.35,
-                'line-width': ['interpolate', ['exponential', 2], ['zoom'], 12, 1, 20, 40]
+                // Faint lines from above, solid asphalt at street level.
+                'line-color': ['interpolate', ['linear'], ['zoom'], 16, '#f8fafc', 18, '#3f4450'],
+                'line-opacity': ['interpolate', ['linear'], ['zoom'], 16, 0.35, 18, 0.96],
+                'line-width': ['interpolate', ['exponential', 2], ['zoom'], 12, 1, 22, 440]
+            }
+        },
+        {
+            id: 'lane-marks',
+            type: 'line',
+            source: 'osm',
+            'source-layer': 'transportation',
+            minzoom: 18,
+            filter: ['match', ['get', 'class'], ['motorway', 'trunk', 'primary', 'secondary', 'tertiary'], true, false],
+            paint: {
+                'line-color': '#fde047',
+                'line-width': ['interpolate', ['exponential', 2], ['zoom'], 18, 1.5, 22, 10],
+                'line-dasharray': [6, 5]
             }
         },
         {
