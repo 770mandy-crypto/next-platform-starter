@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { action, arrivalIn, atHub, atShop, chooseOrder, COUNTER, gearLimit, JOBS, LINES, newGame, objective, setCourier, step, STOPS, useVehicle, VEHICLES, WHEELIE_FLIP } from 'lib/delivery/engine';
+import { action, arrivalIn, atHub, atShop, cancelPack, chooseOrder, COUNTER, gearLimit, JOBS, pack, seal, LINES, newGame, objective, setCourier, step, STOPS, useVehicle, VEHICLES, WHEELIE_FLIP } from 'lib/delivery/engine';
 import { createScene, drawMap } from './scene';
 import { createSound } from './sound';
 
@@ -67,6 +67,8 @@ function snapshot(game) {
         rpm: driving ? Math.min(1, Math.abs(p.speed) / gearLimit(game.vehicle, p.mode, p.gear).top) : 0,
         manual: game.manual,
         inside: !!game.inside,
+        packing: game.packing && { ...game.packing, packed: [...game.packing.packed] },
+        arrest: Math.ceil(game.arrest),
         hint: goal.hint,
         offers:
             game.courier && !o.carrying && !game.mission
@@ -231,6 +233,8 @@ export function WheelieExpress() {
             // The note climbs through each gear and drops on the shift.
             const rpm = moving ? Math.min(1, Math.abs(speed) / gearLimit(game.vehicle, mode, gear).top) : 0;
             soundRef.current?.engine(!mutedRef.current && moving, game.vehicle.sound, rpm * 0.8, input.gas);
+            const near = game.wanted ? Math.min(...game.cops.map((c) => Math.hypot(c.x - game.player.x, c.z - game.player.z))) : Infinity;
+            soundRef.current?.siren(mutedRef.current || game.inside ? 0 : Math.max(0, 1 - near / 110));
             drawMap(mapRef.current, game);
             if (now - shown > 80) {
                 shown = now;
@@ -246,6 +250,7 @@ export function WheelieExpress() {
         return () => {
             cancelAnimationFrame(frame);
             soundRef.current?.engine(false, 50, 0, false);
+            soundRef.current?.siren(0);
             held.current.clear();
             bank();
         };
@@ -379,6 +384,59 @@ export function WheelieExpress() {
                         </button>
                     )}
                 </div>
+                {hud?.packing && (
+                    <div className="pointer-events-auto absolute inset-x-3 top-[18%] z-20 mx-auto max-w-sm space-y-3 rounded-2xl border-2 border-orange-400 bg-slate-900/95 p-4 text-center">
+                        <div className="text-lg font-bold">📦 אורזים את ההזמנה</div>
+                        <div className="flex flex-wrap justify-center gap-2 text-sm">
+                            {hud.packing.need.map((item) => (
+                                <span key={item} className={`rounded-lg px-2 py-1 ${hud.packing.packed.includes(item) ? 'bg-emerald-600' : 'bg-slate-700'}`}>
+                                    {hud.packing.packed.includes(item) ? '✔ ' : ''}
+                                    {item}
+                                </span>
+                            ))}
+                        </div>
+                        <div className="text-xs text-slate-300">לחצו על הפריטים שבהזמנה כדי להכניס אותם לארגז</div>
+                        <div className="grid grid-cols-3 gap-2">
+                            {hud.packing.options.map((item) => (
+                                <button
+                                    key={item}
+                                    type="button"
+                                    disabled={hud.packing.packed.includes(item)}
+                                    onClick={(e) => {
+                                        e.currentTarget.blur();
+                                        pack(gameRef.current, item);
+                                        refresh();
+                                    }}
+                                    className="rounded-xl border border-slate-500 py-3 text-sm font-bold active:scale-95 disabled:opacity-30"
+                                >
+                                    <span className="block text-2xl">{item.split(' ')[0]}</span>
+                                    {item.split(' ').slice(1).join(' ')}
+                                </button>
+                            ))}
+                        </div>
+                        <button
+                            type="button"
+                            disabled={hud.packing.packed.length < hud.packing.need.length}
+                            onClick={(e) => {
+                                e.currentTarget.blur();
+                                seal(gameRef.current);
+                                refresh();
+                            }}
+                            className="w-full rounded-xl bg-orange-500 p-3 font-bold text-slate-950 disabled:opacity-40"
+                        >
+                            לסגור את החבילה
+                        </button>
+                        <button type="button" onClick={() => { cancelPack(gameRef.current); refresh(); }} className="text-sm text-slate-400 underline">
+                            אחר כך
+                        </button>
+                    </div>
+                )}
+                {hud?.arrest > 0 && (
+                    <div className="absolute inset-x-0 top-1/4 z-20 text-center">
+                        <div className="mx-auto w-fit rounded-2xl bg-blue-900/90 px-8 py-4 text-3xl font-bold">🚓 נעצרת!</div>
+                        <div className="mx-auto mt-2 w-fit rounded-lg bg-black/70 px-3 py-1">משתחררים בעוד {hud.arrest}…</div>
+                    </div>
+                )}
                 {orders && hud?.offers && (
                     <div className="pointer-events-auto absolute inset-x-3 top-1/4 z-10 mx-auto max-w-sm space-y-2 rounded-2xl bg-slate-900/95 p-3">
                         <div className="text-center font-bold">בחרו משלוח</div>
@@ -471,7 +529,7 @@ export function WheelieExpress() {
                             <>
                                 <p className="text-sm text-slate-300">
                                     עולם פתוח: אופנועים כבדים ומכוניות, הכול בחינם. רוצים משלוחים? הפכו למשלוחנים. יש גם מונית, מרוץ,
-                                    כלב אבוד, שריפות, עיתונים ועוד. נכנסים לבניינים ברגל, גוררים את המסך כדי להסתכל מסביב. E פעולה, X/Z
+                                    כלב אבוד, שריפות, מרדפים, עיתונים ועוד. נכנסים לבניינים ברגל, גוררים את המסך כדי להסתכל מסביב. E פעולה, X/Z
                                     הילוכים, H צופר.
                                 </p>
                                 <div className="text-xl font-bold">₪{save?.money ?? 0}</div>

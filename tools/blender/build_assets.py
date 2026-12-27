@@ -121,51 +121,130 @@ for side, x in (('L', 1), ('R', -1)):
     BONES['shin' + side] = ((0.17 * x, 0, 0.52), (0.18 * x, 0, 0.1), 'thigh' + side)
 
 
-def body_parts(shirt, pants, skin, hat, hat_kind):
-    top = mat('Shirt', shirt, 0.7)
-    leg = mat('Pants', pants, 0.8)
-    face = mat('Skin', skin, 0.55)
+def torso(stations, m, bone, sub=2):
+    """A smooth upright shape from (height, half_depth, half_width, forward_offset) slices."""
+    o = loft([(h, -d - f, d - f, w) for h, d, w, f in stations], m, 0, 0.75)
+    for v in o.data.vertices:  # the loft runs along Y: stand it up
+        x, y, z = v.co
+        v.co = (x, z, y)
+    o.data.flip_normals()
+    bpy.ops.object.select_all(action='DESELECT')
+    o.select_set(True)
+    bpy.context.view_layer.objects.active = o
+    mod = o.modifiers.new('smooth', 'SUBSURF')
+    mod.levels = mod.render_levels = sub
+    bpy.ops.object.convert(target='MESH')
+    o.data.polygons.foreach_set('use_smooth', [True] * len(o.data.polygons))
+    g = o.vertex_groups.new(name=bone)
+    g.add(range(len(o.data.vertices)), 1.0, 'REPLACE')
+    return o
+
+
+def limb(a, b, r1, mid, r2, m, bone):
+    """A rounded arm or leg segment that swells in the middle like a muscle."""
+    a, b = Vector(a), Vector(b)
+    c = a.lerp(b, 0.4)
+    return [rod(a, c, r1, m, bone, mid, seg=18), rod(c, b, mid, m, bone, r2, seg=18),
+            ball((r1, r1, r1), a, m, bone, 16), ball((r2, r2, r2), b, m, bone, 14)]
+
+
+def body_parts(shirt, pants, skin, hat, hat_kind, hair=0x3b2314, style='short', extra=''):
+    top = mat('Shirt', shirt, 0.75)
+    leg = mat('Pants', pants, 0.85)
+    face = mat('Skin', skin, 0.5)
     cap = mat('Hat', hat, 0.25, 0.1)
     dark = mat('Dark', 0x15161c, 0.4)
-    white = mat('White', 0xffffff, 0.3)
-    shoe = mat('Shoe', 0x2b2d38, 0.5)
-    p = [
-        ball((0.25, 0.19, 0.17), (0, 0, 1.0), leg, 'hips'),
-        cube((0.5, 0.33, 0.52), (0, 0, 1.3), top, 'spine', bevel=0.15),
-        cube((0.52, 0.35, 0.07), (0, 0, 1.08), dark, 'spine', bevel=0.02),
-        rod((0, 0, 1.5), (0, 0, 1.62), 0.09, face, 'head'),
-        ball((0.27, 0.26, 0.27), (0, 0, 1.8), face, 'head', 28),
-        ball((0.05, 0.05, 0.045), (0, -0.265, 1.76), face, 'head', 10),
-    ]
-    for x in (-0.1, 0.1):  # big cartoon eyes with brows
-        p += [ball((0.066, 0.04, 0.078), (x, -0.235, 1.83), white, 'head', 12),
-              ball((0.034, 0.024, 0.044), (x, -0.275, 1.825), dark, 'head', 10),
-              cube((0.11, 0.03, 0.025), (x, -0.262, 1.93), dark, 'head', bevel=0.008)]
-    p.append(cube((0.13, 0.03, 0.03), (0, -0.245, 1.68), mat('Mouth', 0x9f2d3b), 'head', bevel=0.012))
+    white = mat('White', 0xffffff, 0.25)
+    shoe = mat('Shoe', 0x2b2d38, 0.45)
+    sole = mat('Sole', 0xf1f5f9, 0.6)
+    iris = mat('Iris', 0x2f6f8f, 0.15)
+    locks = mat('Hair', hair, 0.7)
+    lip = mat('Mouth', 0xb4535c, 0.4)
+    belt = mat('Belt', 0x3a2a1c, 0.5)
+    brass = mat('Brass', 0xd4a93c, 0.25, 0.9)
+
+    p = [torso([(0.9, 0.13, 0.2, 0), (1.0, 0.17, 0.25, 0), (1.09, 0.14, 0.21, 0)], leg, 'hips'),
+         torso([(1.06, 0.14, 0.21, 0), (1.2, 0.15, 0.22, 0), (1.36, 0.19, 0.29, 0.01), (1.48, 0.17, 0.3, 0),
+                (1.55, 0.09, 0.14, 0)], top, 'spine'),
+         ring(0.205, 0.028, (0, 0, 1.085), belt, 'Z', 'spine'),
+         cube((0.09, 0.04, 0.065), (0, -0.215, 1.085), brass, 'spine', bevel=0.015),
+         rod((0, 0, 1.5), (0, 0, 1.64), 0.085, face, 'head'),
+         ring(0.11, 0.028, (0, 0, 1.54), white if hat_kind != 'police' else dark, 'Z', 'head'),
+         # Head: a skull with a jaw, so it isn't just a ball.
+         ball((0.255, 0.25, 0.27), (0, 0, 1.81), face, 'head', 40),
+         ball((0.2, 0.2, 0.15), (0, -0.03, 1.71), face, 'head', 28),
+         ball((0.045, 0.06, 0.05), (0, -0.255, 1.77), face, 'head', 14),
+         ball((0.062, 0.018, 0.022), (0, -0.228, 1.678), lip, 'head', 14)]
+    for x in (-1, 1):
+        p += [ball((0.045, 0.03, 0.065), (0.253 * x, 0, 1.8), face, 'head', 12),
+              ball((0.056, 0.035, 0.062), (0.093 * x, -0.222, 1.835), white, 'head', 16),
+              ball((0.031, 0.016, 0.035), (0.093 * x, -0.256, 1.833), iris, 'head', 14),
+              ball((0.016, 0.01, 0.019), (0.093 * x, -0.269, 1.833), dark, 'head', 10),
+              ball((0.008, 0.006, 0.008), (0.083 * x, -0.278, 1.846), white, 'head', 8),
+              cube((0.105, 0.035, 0.024), (0.096 * x, -0.247, 1.912), locks, 'head', bevel=0.01, rot=(0, 0.14 * x, 0))]
+
     if hat_kind == 'helmet':
-        p += [ball((0.33, 0.33, 0.26), (0, 0.03, 1.96), cap, 'head', 28),
-              cube((0.5, 0.16, 0.05), (0, -0.25, 1.98), dark, 'head', bevel=0.02),
-              cube((0.08, 0.5, 0.03), (0, 0.03, 2.215), white, 'head', bevel=0.012)]
+        visor = mat('Visor', 0x16324f, 0.05, 0.8)
+        p += [ball((0.315, 0.325, 0.255), (0, 0.03, 1.955), cap, 'head', 36),
+              ball((0.29, 0.14, 0.2), (0, 0.19, 1.82), cap, 'head', 24),
+              cube((0.46, 0.14, 0.055), (0, -0.245, 1.985), visor, 'head', bevel=0.025),
+              cube((0.07, 0.5, 0.03), (0, 0.02, 2.205), white, 'head', bevel=0.012)]
+        for x in (-1, 1):
+            p.append(rod((0.25 * x, -0.02, 1.86), (0.1 * x, -0.17, 1.6), 0.018, dark, 'head', seg=8))
     elif hat_kind == 'police':
-        p += [rod((0, 0, 1.99), (0, 0, 2.13), 0.25, cap, 'head', 0.3, 28),
-              cube((0.34, 0.2, 0.035), (0, -0.27, 2.0), dark, 'head', bevel=0.012),
-              ball((0.05, 0.02, 0.05), (0, -0.28, 2.07), mat('Gold', 0xfacc15, 0.2, 0.8), 'head', 10),
-              ball((0.06, 0.02, 0.06), (-0.14, -0.18, 1.4), MATS['Gold'], 'spine', 8)]
+        p += [rod((0, 0, 2.0), (0, 0, 2.13), 0.25, cap, 'head', 0.3, 32),
+              ring(0.252, 0.024, (0, 0, 2.015), dark, 'Z', 'head'),
+              cube((0.34, 0.2, 0.035), (0, -0.27, 2.005), dark, 'head', bevel=0.012),
+              ball((0.05, 0.02, 0.05), (0, -0.28, 2.075), brass, 'head', 12),
+              ball((0.055, 0.02, 0.065), (-0.13, -0.19, 1.4), brass, 'spine', 10),
+              cube((0.12, 0.09, 0.14), (0.24, -0.06, 1.06), dark, 'hips', bevel=0.03)]
     else:
-        p += [ball((0.29, 0.29, 0.19), (0, 0.04, 1.96), cap, 'head'),
-              ball((0.2, 0.17, 0.2), (0, 0.19, 1.82), cap, 'head')]
+        crown = style != 'bald'
+        if crown:
+            p += [ball((0.272, 0.272, 0.2), (0, 0.035, 1.945), locks, 'head', 32),
+                  ball((0.23, 0.17, 0.2), (0, 0.13, 1.82), locks, 'head', 24)]
+        if style == 'short':
+            p += [ball((0.13, 0.09, 0.07), (0.07, -0.17, 2.04), locks, 'head', 16),
+                  ball((0.1, 0.08, 0.06), (-0.11, -0.16, 2.02), locks, 'head', 16)]
+        elif style == 'long':
+            p += [torso([(1.45, 0.07, 0.2, -0.16), (1.62, 0.1, 0.27, -0.14), (1.85, 0.12, 0.28, -0.1), (2.02, 0.1, 0.2, -0.05)], locks, 'head'),
+                  ball((0.09, 0.09, 0.19), (-0.22, -0.06, 1.79), locks, 'head', 16),
+                  ball((0.09, 0.09, 0.19), (0.22, -0.06, 1.79), locks, 'head', 16)]
+        elif style == 'bun':
+            p += [ball((0.13, 0.13, 0.12), (0, 0.19, 2.1), locks, 'head', 20), ring(0.09, 0.022, (0, 0.14, 2.06), cap, 'Y', 'head')]
+        elif style == 'bald':
+            p += [ball((0.17, 0.13, 0.12), (0, -0.1, 1.645), locks, 'head', 20),  # a full beard
+                  ball((0.1, 0.03, 0.028), (0, -0.245, 1.71), locks, 'head', 12)]
+    if extra == 'glasses':
+        for x in (-1, 1):
+            p.append(ring(0.072, 0.011, (0.095 * x, -0.285, 1.835), dark, 'Y', 'head'))
+        p.append(cube((0.06, 0.015, 0.015), (0, -0.285, 1.845), dark, 'head'))
+    if extra == 'tie':
+        p += [cube((0.07, 0.03, 0.3), (0, -0.195, 1.3), mat('Tie', 0x9f1239, 0.5), 'spine', bevel=0.012, rot=(-0.1, 0, 0))]
+    else:
+        for h in (1.22, 1.32, 1.42):
+            p.append(ball((0.016, 0.01, 0.016), (0, -0.2, h), white, 'spine', 8))
+
     for side, x in (('L', 1), ('R', -1)):
         a, f, t, s = 'arm' + side, 'fore' + side, 'thigh' + side, 'shin' + side
-        p += [ball((0.12, 0.12, 0.12), BONES[a][0], top, a),
-              rod(BONES[a][0], BONES[a][1], 0.1, top, a, 0.082),
-              ball((0.083, 0.083, 0.083), BONES[f][0], top, f),
-              rod(BONES[f][0], BONES[f][1], 0.08, face, f, 0.062),
-              ball((0.1, 0.095, 0.11), (0.435 * x, 0, 0.74), dark if hat_kind == 'helmet' else face, f),
-              ball((0.125, 0.125, 0.125), BONES[t][0], leg, t),
-              rod(BONES[t][0], BONES[t][1], 0.125, leg, t, 0.1),
-              ball((0.102, 0.102, 0.102), BONES[s][0], leg, s),
-              rod(BONES[s][0], BONES[s][1], 0.098, leg, s, 0.082),
-              cube((0.2, 0.34, 0.14), (0.18 * x, -0.07, 0.08), shoe, s, bevel=0.06)]
+        hand = dark if hat_kind == 'helmet' else face
+        wx = 0.43 * x
+        p += limb(BONES[a][0], BONES[a][1], 0.105, 0.095, 0.072, top, a)
+        p += limb(BONES[f][0], BONES[f][1], 0.072, 0.074, 0.05, face, f)
+        p += [ring(0.078, 0.018, (BONES[f][0][0], 0, BONES[f][0][2] - 0.02), top, 'Z', f),
+              ball((0.06, 0.075, 0.085), (wx, -0.005, 0.75), hand, f, 16),
+              rod((wx - 0.02 * x, -0.06, 0.78), (wx - 0.05 * x, -0.1, 0.72), 0.026, hand, f, 0.02, seg=10)]
+        for k in range(4):
+            y = -0.045 + k * 0.03
+            p.append(rod((wx, y, 0.7), (wx - 0.012 * x, y, 0.625), 0.019, hand, f, 0.015, seg=8))
+        p += limb(BONES[t][0], BONES[t][1], 0.13, 0.12, 0.092, leg, t)
+        p += limb(BONES[s][0], BONES[s][1], 0.092, 0.095, 0.066, leg, s)
+        sx = 0.18 * x
+        p += [cube((0.19, 0.33, 0.12), (sx, -0.07, 0.1), shoe, s, bevel=0.055),
+              cube((0.2, 0.345, 0.045), (sx, -0.07, 0.028), sole, s, bevel=0.018),
+              ring(0.075, 0.02, (sx, 0, 0.175), sole, 'Z', s)]
+        for k in range(3):
+            p.append(cube((0.09, 0.016, 0.012), (sx, -0.13 + k * 0.045, 0.165), white, s))
     return p
 
 
@@ -218,6 +297,7 @@ def clips():
         (24, pose(thigh=(-45, -45), shin=(80, 80), arms=(30, 30), up=-0.25, spine=(20, 0, 0)))]
     c['idle'] = [(f, pose(arms=(3 * s, -3 * s), head=(0, 0, 8 * s), spine=(1.5 * s, 0, 0)))
                  for f, s in ((0, -1), (30, 1), (60, -1))]
+    c['hands'] = [(f, pose(out=(150 + 4 * k, 150 - 4 * k), fore=(-35, -35), head=(8, 0, 0))) for f, k in ((0, -1), (20, 1), (40, -1))]
     c['point'] = [(f, pose(arms=(-95 + 6 * s, 0), fore=(-6 * s, -100), out=(5, 40), head=(5, 0, 12 * s),
                            spine=(8, 0, 4 * s)))
                   for f, s in ((0, -1), (7, 1), (14, -1))]
@@ -537,6 +617,23 @@ CARS['van'] = dict(
            (2.08, 1.12, 1.6, .9)])
 
 
+CARS['pickup'] = dict(
+    color=0xb91c1c, wheel=(1.04, -1.45, 1.5, 0.56),
+    body=[(-2.3, .6, 1.1, .76), (-2.12, .5, 1.34, .98), (-1.2, .46, 1.42, 1.06), (0.7, .46, 1.3, 1.05),
+          (2.3, .52, 1.28, 1.02), (2.42, .65, 1.2, .86)],
+    cabin=[(-1.1, 1.3, 1.44, .9), (-0.65, 1.3, 2.2, .92), (0.2, 1.3, 2.3, .93), (0.55, 1.3, 2.2, .92), (0.66, 1.3, 1.45, .9)])
+CARS['limo'] = dict(
+    color=0x0f172a, wheel=(0.98, -2.45, 2.45, 0.47),
+    body=[(-3.3, .42, .74, .64), (-3.1, .34, .94, .92), (-2.2, .3, 1.06, 1.02), (0, .3, 1.12, 1.03),
+          (2.4, .3, 1.14, 1.02), (3.05, .36, 1.12, .96), (3.3, .48, 1.0, .76)],
+    cabin=[(-1.9, 1.0, 1.12, .8), (-1.3, 1.0, 1.68, .82), (0, 1.0, 1.74, .84), (1.8, 1.0, 1.72, .84), (2.55, 1.0, 1.15, .78)])
+CARS['classic'] = dict(
+    color=0x38bdf8, wheel=(0.94, -1.25, 1.2, 0.46),
+    body=[(-1.95, .42, .68, .45), (-1.7, .34, .94, .72), (-1.05, .32, 1.16, .92), (-0.2, .32, 1.02, .9),
+          (1.0, .32, 1.14, .96), (1.6, .36, 1.02, .88), (1.95, .5, .82, .6)],
+    cabin=[(-0.75, .95, 1.1, .66), (-0.3, .95, 1.74, .72), (0.35, .95, 1.96, .74), (1.0, .95, 1.76, .7), (1.45, .95, 1.1, .6)])
+
+
 def car(kind):
     reset()
     c = CARS[kind]
@@ -785,21 +882,37 @@ def interiors():
           cube((2.65, 0.45, 0.25), (0, 0, 3.3), frame, bevel=0.06), cube((0.08, 0.3, 3.1), (0, -0.02, 1.55), frame),
           *[rod((x, -0.22, 1.2), (x, -0.22, 1.8), 0.05, steel) for x in (-0.22, 0.22)],
           cube((2.6, 1.1, 0.14), (0, -0.6, 0.07), mat('mat', 0xdc2626, 0.9), bevel=0.04)], 'door')
-    export('interior')
+    export_name = 'interior'
+    rack = [cube((0.12, 4.6, 2.2), (0, 0, 1.1), iron, bevel=0.03)]
+    for z in (0.35, 1.05, 1.75):
+        rack.append(cube((2.2, 4.6, 0.08), (0, 0, z), white, bevel=0.02))
+        for side in (-0.65, 0.65):
+            for k in range(8):
+                c = (red, green, blue, wood, pot, screen)[(k + int(z * 3) + int(side > 0)) % 6]
+                if k % 3 == 2:
+                    rack.append(rod((side, -1.9 + k * 0.55, z + 0.05), (side, -1.9 + k * 0.55, z + 0.5), 0.17, c, seg=12))
+                else:
+                    rack.append(cube((0.55, 0.42, 0.32 + (k % 2) * 0.16), (side, -1.9 + k * 0.55, z + 0.24 + (k % 2) * 0.08), c, bevel=0.04))
+    join(rack, 'rack')
+    export(export_name)
 
 
 def build():
     os.makedirs(OUT, exist_ok=True)
     reset()
-    character(['ride', 'wheelie', 'superman', 'flail', 'victory', 'walk', 'idle'],
+    character(['ride', 'wheelie', 'superman', 'flail', 'victory', 'walk', 'idle', 'hands'],
               shirt=0xff7a18, pants=0x26304a, skin=0xf2b48c, hat=0x12b5cb, hat_kind='helmet')
     export('courier', True)
     reset()
-    character(['point', 'walk'], shirt=0x1d4ed8, pants=0x111c3a, skin=0xd99b72, hat=0x14213d, hat_kind='police')
+    character(['point', 'walk', 'wave', 'idle'], shirt=0x1d4ed8, pants=0x111c3a, skin=0xd99b72, hat=0x14213d, hat_kind='police')
     export('cop', True)
-    reset()
-    character(['walk', 'wave', 'cheer', 'idle'], shirt=0xa855f7, pants=0x2563eb, skin=0xc98a5e, hat=0x3b2314, hat_kind='hair')
-    export('person', True)
+    for name, look in (('person', dict(skin=0xc98a5e, hair=0x3b2314, style='short', pants=0x2563eb)),
+                       ('person_long', dict(skin=0xf2c29b, hair=0x8a3b12, style='long', pants=0x7c2d5e, extra='glasses')),
+                       ('person_bun', dict(skin=0x8d5a3b, hair=0x17110d, style='bun', pants=0x334155)),
+                       ('person_beard', dict(skin=0xe8b08a, hair=0x6b6b6b, style='bald', pants=0x3f3f46, extra='tie'))):
+        reset()
+        character(['walk', 'wave', 'cheer', 'idle'], shirt=0xa855f7, hat=0x10b981, hat_kind='hair', **look)
+        export(name, True)
     reset()
     bike()
     export('bike')

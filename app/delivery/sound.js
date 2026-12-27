@@ -17,7 +17,19 @@ export function createSound() {
         o.start();
         return { o, ratio };
     });
+    const wail = audio.createOscillator();
+    const wailGain = audio.createGain();
+    wail.type = 'triangle';
+    wailGain.gain.value = 0;
+    wail.connect(wailGain).connect(audio.destination);
+    wail.start();
     return {
+        // Two-tone police siren, louder as they get closer (0 to 1).
+        siren(level) {
+            const now = audio.currentTime;
+            wail.frequency.setTargetAtTime(Math.floor(now * 2) % 2 ? 900 : 650, now, 0.05);
+            wailGain.gain.setTargetAtTime(level * 0.07, now, 0.1);
+        },
         resume: () => audio.resume(),
         // `pitch` is the vehicle's idle note in Hz; `speed` runs from 0 to 1.
         engine(on, pitch, speed, gas) {

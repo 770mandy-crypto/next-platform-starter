@@ -8,13 +8,37 @@ import { clone as cloneRigged } from 'three/addons/utils/SkeletonUtils.js';
 import { CELL, COUNTER, GIVERS, GRID, HALF_ROAD, HUB, HUB_HOUSE, isPark, isWall, LAYOUTS, LINES, objective, PLACES, ROOM, SHOP, SIZE, STOPS } from 'lib/delivery/engine';
 
 const MODELS = [
-    'courier', 'cop', 'person', 'dog', 'bike', 'bike_cruiser', 'bike_super', 'bike_touring', 'bus', 'busstop', 'city',
+    'courier', 'cop', 'person', 'person_long', 'person_bun', 'person_beard', 'car_pickup', 'car_limo', 'car_classic', 'dog', 'bike', 'bike_cruiser', 'bike_super', 'bike_touring', 'bus', 'busstop', 'city',
     'interior', 'car_police', 'car_sedan', 'car_van', 'car_taxi', 'car_hatch', 'car_suv', 'car_sport', 'car_super'
 ];
 // How far behind and above the camera sits in each way of getting around.
 const CAMERA = { bike: [9.5, 5.8], car: [11.5, 5.4], foot: [7, 4.2], bus: [17, 8.5] };
 const SHIRTS = [0xa855f7, 0x10b981, 0xef4444, 0x0ea5e9, 0xf59e0b, 0xec4899, 0xf8fafc];
 const SEAT = new THREE.Vector3(0, 0.25, -0.3);
+
+const PEOPLE = ['person', 'person_long', 'person_bun', 'person_beard'];
+
+// A Blender character arrives as a dozen meshes, one per colour. Bake the colours
+// into one mesh (the shirt stays apart, to be recoloured) so a crowd stays cheap.
+function bake(gltf) {
+    const parts = [];
+    gltf.scene.traverse((o) => o.isSkinnedMesh && o.material.name !== 'Shirt' && parts.push(o));
+    const geometries = parts.map((mesh) => {
+        const g = mesh.geometry.clone();
+        for (const key of Object.keys(g.attributes)) if (!['position', 'normal', 'skinIndex', 'skinWeight'].includes(key)) g.deleteAttribute(key);
+        const colour = mesh.material.color;
+        const count = g.attributes.position.count;
+        const data = new Float32Array(count * 3);
+        for (let i = 0; i < count; i++) colour.toArray(data, i * 3);
+        g.setAttribute('color', new THREE.BufferAttribute(data, 3));
+        return g;
+    });
+    const merged = new THREE.SkinnedMesh(mergeGeometries(geometries), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 }));
+    parts[0].parent.add(merged);
+    merged.bind(parts[0].skeleton, parts[0].bindMatrix);
+    parts.forEach((mesh) => mesh.removeFromParent());
+    geometries.forEach((g) => g.dispose());
+}
 
 const basic = (color, extra) => new THREE.MeshBasicMaterial({ color, ...extra });
 const standard = (color, roughness = 0.9) => new THREE.MeshStandardMaterial({ color, roughness });
@@ -292,6 +316,9 @@ export async function createScene(canvas) {
     const loader = new GLTFLoader();
     const models = Object.fromEntries(await Promise.all(MODELS.map(async (n) => [n, await loader.loadAsync(`/models/${n}.glb`)])));
 
+    for (const name of ['courier', 'cop', ...PEOPLE]) bake(models[name]);
+    const folk = (i, shirt) => character(models[pick(PEOPLE, i)], shirt);
+
     const scene = new THREE.Scene();
     scene.fog = new THREE.Fog(0xd46a78, 90, 300);
     // Something for the glossy paint and glass to reflect.
@@ -357,7 +384,7 @@ export async function createScene(canvas) {
         const sign = label(`קו ${stop.line} · ${stop.name}`, { size: 0.8 });
         sign.position.set(stop.shelter.x, 4.4, stop.shelter.z);
         const waiting = [i % 2 ? -1 : 1].map((k) => {
-            const c = character(models.person, pick(SHIRTS, i * 2 + k + 1));
+            const c = folk(i, pick(SHIRTS, i * 2 + k + 1));
             c.root.position.set(stop.shelter.x + Math.sin(stop.heading) * k * 1.3, 0.2, stop.shelter.z + Math.cos(stop.heading) * k * 1.3);
             c.root.rotation.y = stop.heading + Math.PI / 2;
             c.play('idle', 0.8 + k * 0.1);
@@ -416,14 +443,14 @@ export async function createScene(canvas) {
     pad.position.set(HUB.x + 1, 0.2, HUB.z);
     const hubSign = label('📦 חנות המשלוחים', { size: 1.5, color: '#fdba74' });
     hubSign.position.set(HUB_HOUSE.x + 1, 8.6, HUB_HOUSE.z);
-    const dispatcher = character(models.person, 0xfb923c);
+    const dispatcher = folk(3, 0xfb923c);
     dispatcher.root.position.set(HUB_HOUSE.x + 4.6, 0, HUB_HOUSE.z - 0.5);
     dispatcher.root.rotation.y = Math.PI / 2;
     dispatcher.play('wave');
     scene.add(house, pad, hubSign, dispatcher.root);
 
     // --- Coins to collect in the streets
-    const coins = Array.from({ length: 40 }, () => {
+    const coins = Array.from({ length: 60 }, () => {
         const coin = models.city.scene.getObjectByName('coin').clone(true);
         scene.add(coin);
         return coin;
@@ -432,7 +459,7 @@ export async function createScene(canvas) {
     // --- Mission givers and the lost dog
     const givers = GIVERS.map((giver, i) => {
         const group = new THREE.Group();
-        const person = character(models.person, pick(SHIRTS, i + 3));
+        const person = folk(i, pick(SHIRTS, i + 3));
         person.play('wave');
         person.root.position.set(1.6, 0, 1.6);
         person.root.rotation.y = (-3 * Math.PI) / 4;
@@ -451,11 +478,12 @@ export async function createScene(canvas) {
 
     // --- People
     const officer = character(models.cop);
-    const customer = character(models.person, SHIRTS[0]);
-    const happy = character(models.person, SHIRTS[1]);
+    const customer = folk(0, SHIRTS[0]);
+    const happy = folk(1, SHIRTS[1]);
     for (const c of [officer, customer, happy]) scene.add(c.root);
-    const walkers = Array.from({ length: 30 }, (_, i) => {
-        const c = character(models.person, pick(SHIRTS, i));
+    const walkers = Array.from({ length: touch ? 16 : 32 }, (_, i) => {
+        const c = folk(i, pick(SHIRTS, i));
+        if (touch) shadows(c.root, false);
         c.root.scale.setScalar(0.92 + (i % 4) * 0.05);
         scene.add(c.root);
         // Each walker circles the pavement of a block near the player, wherever that is.
@@ -489,7 +517,7 @@ export async function createScene(canvas) {
         pool.forEach((mesh, i) => (mesh.visible = i < list.length));
     };
     const trafficCar = (i) => {
-        const kind = pick(['car_sedan', 'car_van', 'car_taxi', 'car_hatch', 'car_suv', 'car_sport'], i);
+        const kind = pick(['car_sedan', 'car_taxi', 'car_van', 'car_hatch', 'car_taxi', 'car_suv', 'car_sport', 'car_pickup', 'car_classic', 'car_limo'], i);
         const car = vehicleModel(models[kind]);
         if (kind !== 'car_taxi') recolor(car, 'Paint', pick(SHIRTS, i * 3));
         return car;
@@ -501,7 +529,7 @@ export async function createScene(canvas) {
         const out = { x: Math.sin(place.facing), z: Math.cos(place.facing) };
         door.position.set(place.door.x - out.x * 0.55, 0.2, place.door.z - out.z * 0.55);
         door.rotation.y = place.facing;
-        const icon = { office: '🏢', restaurant: '🍴', home: '🏠' }[place.kind];
+        const icon = { office: '🏢', restaurant: '🍴', home: '🏠', shop: '🛒', police: '🚓' }[place.kind];
         const sign = label(`${icon} ${place.name}`, { size: 0.55 });
         sign.position.set(place.door.x, 5.1, place.door.z);
         scene.add(door, sign);
@@ -510,7 +538,7 @@ export async function createScene(canvas) {
     // --- Rooms, built the first time someone walks in. They sit far outside the city.
     const ROOM_X = -700;
     const rooms = new Map();
-    const COLOURS = { office: [0x64748b, 0xdbeafe], restaurant: [0x92400e, 0xfee2e2], home: [0xb45309, 0xfef3c7] };
+    const COLOURS = { office: [0x64748b, 0xdbeafe], restaurant: [0x92400e, 0xfee2e2], home: [0xb45309, 0xfef3c7], shop: [0x0f766e, 0xecfeff], police: [0x1e3a8a, 0xdbeafe] };
     const roomFor = (place) => {
         if (rooms.has(place.id)) return rooms.get(place.id);
         const group = new THREE.Group();
@@ -537,12 +565,30 @@ export async function createScene(canvas) {
             piece.rotation.y = turn;
             group.add(piece);
         }
-        const people = [{ x: COUNTER.x, z: 6.4, turn: Math.PI, clip: 'wave' }];
-        if (place.kind === 'office') people.push({ x: -6, z: 0.4, turn: Math.PI, clip: 'idle' }, { x: 6, z: 4.4, turn: Math.PI, clip: 'idle' }, { x: 3.5, z: -3, turn: -2, clip: 'walk' });
-        if (place.kind === 'restaurant') people.push({ x: -8, z: -2, turn: Math.PI / 2, clip: 'cheer' }, { x: 8, z: 3, turn: -Math.PI / 2, clip: 'idle' });
-        if (place.kind === 'home') people.push({ x: 3, z: 2.5, turn: -2.4, clip: 'idle' });
+        const people = [{ x: COUNTER.x, z: 9.6, turn: Math.PI, clip: 'wave' }];
+        const add = (x, z, turn, clip = 'idle') => people.push({ x, z, turn, clip });
+        if (place.kind === 'office' || place.kind === 'police') {
+            for (const x of [-10, -5, 5, 10]) add(x, -1.6, Math.PI, x % 2 ? 'idle' : 'wave');
+            add(2.5, -6, -2, 'walk');
+        }
+        if (place.kind === 'restaurant') {
+            add(-13, -4, Math.PI / 2, 'cheer');
+            add(12.5, 2, -Math.PI / 2);
+            add(-7.2, -1, Math.PI);
+            add(7.2, 5, Math.PI);
+        }
+        if (place.kind === 'shop') {
+            add(-8.7, -1, -Math.PI / 2);
+            add(8.7, 4, Math.PI / 2);
+            add(2.5, -5, 0.6, 'walk');
+        }
+        if (place.kind === 'home') {
+            add(4, 3, -2.4);
+            add(-5.5, -3, 1, 'wave');
+        }
+        const cop = place.kind === 'police';
         const cast = people.map((who, i) => {
-            const c = character(models.person, pick(SHIRTS, place.id + i * 2));
+            const c = cop ? character(models.cop) : folk(place.id + i, pick(SHIRTS, place.id + i * 2));
             c.root.position.set(who.x, 0, who.z);
             c.root.rotation.y = who.turn;
             c.play(who.clip, who.clip === 'walk' ? 0.4 : 1);
@@ -550,12 +596,12 @@ export async function createScene(canvas) {
             return c;
         });
         const sign = label(place.name, { size: 1.3 });
-        sign.position.set(0, 4.2, halfZ - 0.4);
+        sign.position.set(0, 5.2, halfZ - 0.4);
         const ring = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.14, 8, 32), basic(0x22c55e));
         ring.rotation.x = Math.PI / 2;
         ring.position.set(COUNTER.x, 0.1, COUNTER.z - 0.4);
-        const bulb = new THREE.PointLight(0xfff1d6, 90, 40);
-        bulb.position.set(0, 7, -2);
+        const bulb = new THREE.PointLight(0xfff1d6, 220, 70);
+        bulb.position.set(0, 10, -2);
         group.add(sign, ring, bulb);
         scene.add(group);
         const room = { group, cast, ring };
@@ -572,7 +618,6 @@ export async function createScene(canvas) {
     let side = 0;
     let shake = 0;
     let cheer = 0;
-    let busted = 0;
     let trick = 'wheelie';
     let flight = 0;
     let lastTarget = { x: 0, z: 0 };
@@ -633,8 +678,8 @@ export async function createScene(canvas) {
                 else rider.play('idle');
                 rider.mixer.update(dt);
                 const tall = camera.aspect < 1;
-                camera.position.set(ROOM_X + inside.x * 0.3, tall ? 24 : 13, tall ? -23 : -18);
-                camera.lookAt(ROOM_X + inside.x * 0.3, 0, -0.5);
+                camera.position.set(ROOM_X + inside.x * 0.45, tall ? 33 : 18, inside.z * 0.3 + (tall ? -29 : -23));
+                camera.lookAt(ROOM_X + inside.x * 0.45, 0, inside.z * 0.3 - 0.5);
                 camera.fov = tall ? 62 : 52;
                 camera.updateProjectionMatrix();
                 fx.update(dt);
@@ -645,7 +690,7 @@ export async function createScene(canvas) {
                 return;
             }
             if (!seen) {
-                seen = { found: game.found, missions: game.missions, delivered: game.delivered, busted: game.busted, crashed: false, wheelie: false, heading: p.heading };
+                seen = { found: game.found, missions: game.missions, delivered: game.delivered, crashed: false, wheelie: false, heading: p.heading };
                 camHeading = p.heading;
             }
             const speed = Math.abs(p.speed);
@@ -666,7 +711,6 @@ export async function createScene(canvas) {
                     colors: [0xfacc15, 0xa855f7, 0x22d3ee, 0xffffff], count: 160, speed: 8, up: 14, size: 0.3, life: 2.2, gravity: 10
                 });
             }
-            if (game.busted > seen.busted) busted = 3;
             if (crashing && !seen.crashed) {
                 shake = 1;
                 flight = 0;
@@ -677,7 +721,7 @@ export async function createScene(canvas) {
 
             // --- Bike and rider
             const turnRate = Math.atan2(Math.sin(p.heading - seen.heading), Math.cos(p.heading - seen.heading)) / Math.max(dt, 0.001);
-            seen = { found: seen.found, missions: game.missions, delivered: game.delivered, busted: game.busted, crashed: crashing, wheelie: up, heading: p.heading };
+            seen = { found: seen.found, missions: game.missions, delivered: game.delivered, crashed: crashing, wheelie: up, heading: p.heading };
             // The vehicle is under the player, parked where it was left, or both gone to the depot.
             const v = game.vehicle;
             const at = game.parked || (p.mode === 'bike' || p.mode === 'car' ? p : null);
@@ -803,11 +847,20 @@ export async function createScene(canvas) {
             siren.color.setHex(flash ? 0xff2222 : 0x2255ff);
 
             // --- People
-            busted = Math.max(0, busted - dt);
-            officer.root.visible = busted > 0;
-            officer.root.position.set(p.x + Math.sin(p.heading + 0.5) * 3, 0, p.z + Math.cos(p.heading + 0.5) * 3);
-            officer.root.rotation.y = p.heading + 0.5 + Math.PI;
-            officer.play('point');
+            // Arrest: the officer walks over while the courier puts their hands up.
+            officer.root.visible = game.arrest > 0;
+            if (game.arrest > 0) {
+                const gone = 4 - game.arrest;
+                const far = Math.max(1.8, 8 - gone * 4);
+                officer.root.position.set(p.x + Math.sin(p.heading + 0.7) * far, 0, p.z + Math.cos(p.heading + 0.7) * far);
+                officer.root.rotation.y = p.heading + 0.7 + Math.PI;
+                officer.play(far > 1.8 ? 'walk' : 'point', 1.4);
+                rider.root.visible = true;
+                if (rider.root.parent !== scene) scene.add(rider.root);
+                rider.root.position.set(p.x + Math.cos(p.heading) * 1.4, 0, p.z - Math.sin(p.heading) * 1.4);
+                rider.root.rotation.set(0, p.heading + 0.7, 0, 'YXZ');
+                rider.play('hands');
+            }
             cheer = Math.max(0, cheer - dt);
             happy.root.visible = cheer > 0;
             happy.play('cheer', 1.2);
@@ -872,7 +925,7 @@ export async function createScene(canvas) {
             if (speed > 2) yaw *= Math.max(0, 1 - dt * 2); // driving off swings the view back
             const from = camHeading + side + yaw;
             const [distance, height] = CAMERA[p.mode];
-            const wanted = distance + side * 1.5;
+            const wanted = game.arrest > 0 ? 7.5 : distance + side * 1.5;
             const back = p.mode === 'bus' ? wanted : reach(p.x, p.z, from + Math.PI, wanted);
             // Squeezed against a wall, it rises instead, so the bike stays in view.
             const lift = (wanted - back) * 0.8;
