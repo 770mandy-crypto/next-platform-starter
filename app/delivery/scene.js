@@ -5,16 +5,15 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clone as cloneRigged } from 'three/addons/utils/SkeletonUtils.js';
-import { CELL, GIVERS, GRID, HALF_ROAD, isPark, isWall, LINES, objective, SHOP, SIZE, STOPS } from 'lib/delivery/engine';
+import { CELL, COUNTER, GIVERS, GRID, HALF_ROAD, HUB, HUB_HOUSE, isPark, isWall, LAYOUTS, LINES, objective, PLACES, ROOM, SHOP, SIZE, STOPS } from 'lib/delivery/engine';
 
 const MODELS = [
-    'courier', 'cop', 'person', 'dog', 'bike', 'bus', 'busstop', 'city',
-    'car_police', 'car_sedan', 'car_van', 'car_taxi', 'car_hatch', 'car_suv', 'car_sport', 'car_super'
+    'courier', 'cop', 'person', 'dog', 'bike', 'bike_cruiser', 'bike_super', 'bike_touring', 'bus', 'busstop', 'city',
+    'interior', 'car_police', 'car_sedan', 'car_van', 'car_taxi', 'car_hatch', 'car_suv', 'car_sport', 'car_super'
 ];
 // How far behind and above the camera sits in each way of getting around.
 const CAMERA = { bike: [9.5, 5.8], car: [11.5, 5.4], foot: [7, 4.2], bus: [17, 8.5] };
 const SHIRTS = [0xa855f7, 0x10b981, 0xef4444, 0x0ea5e9, 0xf59e0b, 0xec4899, 0xf8fafc];
-const AXLE = new THREE.Vector3(0, 0.51, -0.92); // rear axle: the pivot of a wheelie
 const SEAT = new THREE.Vector3(0, 0.25, -0.3);
 
 const basic = (color, extra) => new THREE.MeshBasicMaterial({ color, ...extra });
@@ -105,6 +104,10 @@ function buildCity(scene, models) {
             s.receiveShadow = true;
             scene.add(s);
             if (park) {
+                if (cx === HUB.x && cz === HUB.z) {
+                    for (const [dx, dz] of [[-9, -9], [-9, 9], [9, -9], [9, 9]]) place('tree', cx + dx, cz + dz, dx + dz, 0.9);
+                    continue;
+                }
                 for (const [dx, dz] of [[-9, -9], [9, -9], [-9, 9], [9, 9], [0, 10], [-10, 0]]) place('tree', cx + dx, cz + dz, dx + dz, 1.1);
                 place('bench', cx + 6, cz - 9, 0);
                 place('bench', cx - 6, cz + 9, Math.PI);
@@ -172,14 +175,21 @@ function buildSky(scene) {
             side: THREE.BackSide,
             depthWrite: false,
             fog: false,
+            uniforms: { night: { value: 0 } },
             vertexShader: 'varying vec3 v; void main(){ v = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
             fragmentShader: `varying vec3 v;
+                uniform float night;
                 void main(){
                     float h = normalize(v).y;
                     vec3 c = mix(vec3(1.0, 0.55, 0.32), vec3(0.85, 0.27, 0.52), smoothstep(0.0, 0.22, h));
                     c = mix(c, vec3(0.10, 0.07, 0.32), smoothstep(0.18, 0.7, h));
                     float sun = pow(max(dot(normalize(v), normalize(vec3(0.35, 0.16, 1.0))), 0.0), 350.0);
-                    gl_FragColor = vec4(c + vec3(1.0, 0.8, 0.45) * sun, 1.0);
+                    vec3 dusk = c + vec3(1.0, 0.8, 0.45) * sun;
+                    vec3 dark = mix(vec3(0.07, 0.08, 0.2), vec3(0.005, 0.008, 0.035), smoothstep(0.0, 0.5, h));
+                    vec3 cell = floor(normalize(v) * 140.0);
+                    float star = step(0.9965, fract(sin(dot(cell, vec3(12.99, 78.23, 37.72))) * 43758.55));
+                    dark += vec3(star * smoothstep(0.08, 0.3, h));
+                    gl_FragColor = vec4(mix(dusk, dark, night), 1.0);
                     #include <colorspace_fragment>
                 }`
         })
@@ -289,7 +299,8 @@ export async function createScene(canvas) {
     scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environmentIntensity = 0.55;
     pmrem.dispose();
-    scene.add(new THREE.HemisphereLight(0xbfc4ff, 0x6b4a52, 1.4));
+    const hemi = new THREE.HemisphereLight(0xbfc4ff, 0x6b4a52, 1.4);
+    scene.add(hemi);
     const sun = new THREE.DirectionalLight(0xffc48a, 2.6);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
@@ -300,21 +311,26 @@ export async function createScene(canvas) {
     buildCity(scene, models);
     const fx = particles(scene);
 
-    // --- The bike, with the rider sitting on it
-    const bike = new THREE.Group();
-    const tilt = new THREE.Group();
-    const frame = shadows(models.bike.scene.clone(true));
-    tilt.position.copy(AXLE);
-    frame.position.copy(AXLE).negate();
-    tilt.add(frame);
-    bike.add(tilt);
-    scene.add(bike);
-    const wheels = ['wheel_front', 'wheel_rear'].map((n) => frame.getObjectByName(n));
-    const cargo = frame.getObjectByName('box');
-    const paints = [];
-    frame.traverse((o) => o.isMesh && o.material.name === 'Paint' && paints.push(o.material));
+    // --- Motorcycles, one rig per model; the courier sits on whichever is in use
+    const rigs = new Map();
+    const bikeFor = (v) => {
+        if (!rigs.has(v.id)) {
+            const root = new THREE.Group();
+            const tilt = new THREE.Group();
+            const frame = vehicleModel(models[v.model]);
+            recolor(frame, 'Paint', v.color);
+            const axle = frame.getObjectByName('wheel_rear').position.clone(); // the pivot of a wheelie
+            tilt.position.copy(axle);
+            frame.position.copy(axle).negate();
+            tilt.add(frame);
+            root.add(tilt);
+            scene.add(root);
+            rigs.set(v.id, { root, tilt, frame, cargo: frame.getObjectByName('box') });
+        }
+        return rigs.get(v.id);
+    };
     const rider = character(models.courier);
-    frame.add(rider.root);
+    scene.add(rider.root);
 
     // --- The player's cars, one model per type, and the courier on foot
     const playerCars = new Map();
@@ -322,6 +338,11 @@ export async function createScene(canvas) {
         if (!playerCars.has(v.id)) {
             const car = vehicleModel(models[v.model]);
             recolor(car, 'Paint', v.color);
+            // The delivery box goes on the roof while on shift.
+            const box = shadows(models.bike.scene.getObjectByName('box').clone(true));
+            box.position.set(0, new THREE.Box3().setFromObject(car).max.y - 0.06, 0.4);
+            car.add(box);
+            car.userData.box = box;
             scene.add(car);
             playerCars.set(v.id, car);
         }
@@ -335,7 +356,7 @@ export async function createScene(canvas) {
         shelter.rotation.y = stop.heading + Math.PI / 2; // open side faces the road
         const sign = label(`קו ${stop.line} · ${stop.name}`, { size: 0.8 });
         sign.position.set(stop.shelter.x, 4.4, stop.shelter.z);
-        const waiting = [-1, 1].map((k) => {
+        const waiting = [i % 2 ? -1 : 1].map((k) => {
             const c = character(models.person, pick(SHIRTS, i * 2 + k + 1));
             c.root.position.set(stop.shelter.x + Math.sin(stop.heading) * k * 1.3, 0.2, stop.shelter.z + Math.cos(stop.heading) * k * 1.3);
             c.root.rotation.y = stop.heading + Math.PI / 2;
@@ -372,16 +393,41 @@ export async function createScene(canvas) {
         ['car_super', 0xf97316],
         ['car_sport', 0x7c3aed],
         ['car_suv', 0x334155],
-        ['bike', 0xfacc15]
+        ['bike_cruiser', 0x111827],
+        ['bike_super', 0xdc2626],
+        ['bike_touring', 0x1d4ed8]
     ].map(([name, color], i) => {
         const model = vehicleModel(models[name]);
         recolor(model, 'Paint', color);
-        const at = (i / 4) * Math.PI * 2 + Math.PI / 4;
+        const cargoBox = model.getObjectByName('box');
+        if (cargoBox) cargoBox.visible = false;
+        const at = (i / 6) * Math.PI * 2 + Math.PI / 6;
         model.position.set(Math.sin(at) * 11, 0.1, Math.cos(at) * 11);
         showroom.add(model);
         return model;
     });
     scene.add(showroom);
+
+    // --- The delivery hub, where couriers sign up
+    const house = shadows(models.city.scene.getObjectByName('hub').clone(true));
+    house.position.set(HUB_HOUSE.x, 0, HUB_HOUSE.z);
+    const pad = new THREE.Mesh(new THREE.TorusGeometry(4.5, 0.22, 8, 48), basic(0xfb923c));
+    pad.rotation.x = Math.PI / 2;
+    pad.position.set(HUB.x + 1, 0.2, HUB.z);
+    const hubSign = label('📦 חנות המשלוחים', { size: 1.5, color: '#fdba74' });
+    hubSign.position.set(HUB_HOUSE.x + 1, 8.6, HUB_HOUSE.z);
+    const dispatcher = character(models.person, 0xfb923c);
+    dispatcher.root.position.set(HUB_HOUSE.x + 4.6, 0, HUB_HOUSE.z - 0.5);
+    dispatcher.root.rotation.y = Math.PI / 2;
+    dispatcher.play('wave');
+    scene.add(house, pad, hubSign, dispatcher.root);
+
+    // --- Coins to collect in the streets
+    const coins = Array.from({ length: 40 }, () => {
+        const coin = models.city.scene.getObjectByName('coin').clone(true);
+        scene.add(coin);
+        return coin;
+    });
 
     // --- Mission givers and the lost dog
     const givers = GIVERS.map((giver, i) => {
@@ -393,7 +439,7 @@ export async function createScene(canvas) {
         const disc = new THREE.Mesh(new THREE.TorusGeometry(3.4, 0.2, 8, 40), basic(giver.color));
         disc.rotation.x = Math.PI / 2;
         disc.position.y = 0.2;
-        const sign = label(`${giver.icon} ${giver.name}`);
+        const sign = label(`${giver.icon} ${giver.name}`, { size: 0.65 });
         sign.position.y = 4.6;
         group.add(person.root, disc, sign);
         group.position.set(giver.x, 0, giver.z);
@@ -449,6 +495,77 @@ export async function createScene(canvas) {
         return car;
     };
 
+    // --- Doors in the street
+    for (const place of PLACES) {
+        const door = shadows(models.interior.scene.getObjectByName('door').clone(true));
+        const out = { x: Math.sin(place.facing), z: Math.cos(place.facing) };
+        door.position.set(place.door.x - out.x * 0.55, 0.2, place.door.z - out.z * 0.55);
+        door.rotation.y = place.facing;
+        const icon = { office: '🏢', restaurant: '🍴', home: '🏠' }[place.kind];
+        const sign = label(`${icon} ${place.name}`, { size: 0.55 });
+        sign.position.set(place.door.x, 5.1, place.door.z);
+        scene.add(door, sign);
+    }
+
+    // --- Rooms, built the first time someone walks in. They sit far outside the city.
+    const ROOM_X = -700;
+    const rooms = new Map();
+    const COLOURS = { office: [0x64748b, 0xdbeafe], restaurant: [0x92400e, 0xfee2e2], home: [0xb45309, 0xfef3c7] };
+    const roomFor = (place) => {
+        if (rooms.has(place.id)) return rooms.get(place.id);
+        const group = new THREE.Group();
+        group.position.set(ROOM_X, 0, 0);
+        const [floorColor, wallColor] = COLOURS[place.kind];
+        const slab = (w, h, d, x, y, z, color) => {
+            const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), standard(color, 0.8));
+            mesh.position.set(x, y, z);
+            mesh.receiveShadow = true;
+            group.add(mesh);
+        };
+        const { halfX, halfZ } = ROOM;
+        slab(halfX * 2, 0.2, halfZ * 2, 0, -0.1, 0, floorColor);
+        slab(halfX * 2 + 0.6, 4.6, 0.3, 0, 2.3, halfZ + 0.15, wallColor);
+        for (const side of [-1, 1]) {
+            slab(0.3, 4.6, halfZ * 2, side * (halfX + 0.15), 2.3, 0, wallColor);
+            // The near wall is low, with a gap for the door, so the camera sees in.
+            slab(halfX - 1.6, 0.7, 0.3, (side * (halfX + 1.6)) / 2, 0.35, -halfZ - 0.15, wallColor);
+        }
+        slab(3, 0.05, 1.6, 0, 0.03, -halfZ + 1, 0xdc2626);
+        for (const [name, x, z, turn] of LAYOUTS[place.kind]) {
+            const piece = shadows(models.interior.scene.getObjectByName(name).clone(true));
+            piece.position.set(x, 0, z);
+            piece.rotation.y = turn;
+            group.add(piece);
+        }
+        const people = [{ x: COUNTER.x, z: 6.4, turn: Math.PI, clip: 'wave' }];
+        if (place.kind === 'office') people.push({ x: -6, z: 0.4, turn: Math.PI, clip: 'idle' }, { x: 6, z: 4.4, turn: Math.PI, clip: 'idle' }, { x: 3.5, z: -3, turn: -2, clip: 'walk' });
+        if (place.kind === 'restaurant') people.push({ x: -8, z: -2, turn: Math.PI / 2, clip: 'cheer' }, { x: 8, z: 3, turn: -Math.PI / 2, clip: 'idle' });
+        if (place.kind === 'home') people.push({ x: 3, z: 2.5, turn: -2.4, clip: 'idle' });
+        const cast = people.map((who, i) => {
+            const c = character(models.person, pick(SHIRTS, place.id + i * 2));
+            c.root.position.set(who.x, 0, who.z);
+            c.root.rotation.y = who.turn;
+            c.play(who.clip, who.clip === 'walk' ? 0.4 : 1);
+            group.add(c.root);
+            return c;
+        });
+        const sign = label(place.name, { size: 1.3 });
+        sign.position.set(0, 4.2, halfZ - 0.4);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.14, 8, 32), basic(0x22c55e));
+        ring.rotation.x = Math.PI / 2;
+        ring.position.set(COUNTER.x, 0.1, COUNTER.z - 0.4);
+        const bulb = new THREE.PointLight(0xfff1d6, 90, 40);
+        bulb.position.set(0, 7, -2);
+        group.add(sign, ring, bulb);
+        scene.add(group);
+        const room = { group, cast, ring };
+        rooms.set(place.id, room);
+        return room;
+    };
+    const bag = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8), standard(0x14532d, 0.5));
+    scene.add(bag);
+    let yaw = 0; // how far the player has dragged the view around
+
     const tmp = new THREE.Vector3();
     let seen = null; // what happened last frame, to spot new events
     let camHeading = 0;
@@ -468,7 +585,19 @@ export async function createScene(canvas) {
         c.root.rotation.y = at.turn;
     };
 
+    const sky0 = { fog: scene.fog.color.clone(), sun: sun.intensity, hemi: hemi.intensity };
     return {
+        look(dx) {
+            yaw = (yaw - dx * 0.008) % (Math.PI * 2);
+        },
+        setNight(on) {
+            sky.material.uniforms.night.value = on ? 1 : 0;
+            scene.fog.color.copy(on ? new THREE.Color(0x141833) : sky0.fog);
+            sun.intensity = on ? 0.5 : sky0.sun;
+            sun.color.setHex(on ? 0x9db4ff : 0xffc48a);
+            hemi.intensity = on ? 0.55 : sky0.hemi;
+            scene.environmentIntensity = on ? 0.25 : 0.55;
+        },
         resize() {
             const w = canvas.clientWidth;
             const h = canvas.clientHeight;
@@ -484,8 +613,39 @@ export async function createScene(canvas) {
             const target = goal.target;
             const m = game.mission;
             const riding = p.mode === 'bike';
+
+            // Indoors only the room and the courier are drawn.
+            rooms.forEach((r) => (r.group.visible = false));
+            if (game.inside) {
+                const inside = game.inside;
+                const room = roomFor(inside.place);
+                room.group.visible = true;
+                const spot = o.carrying ? o.drop : o.pickup;
+                room.ring.visible = !m && game.courier && spot.place === inside.place;
+                room.ring.material.color.setHex(goal.color);
+                room.ring.scale.setScalar(1 + Math.sin(t * 5) * 0.08);
+                for (const c of room.cast) c.mixer.update(dt);
+                if (rider.root.parent !== scene) scene.add(rider.root);
+                rider.root.visible = true;
+                rider.root.position.set(ROOM_X + inside.x, 0, inside.z);
+                rider.root.rotation.set(0, inside.heading, 0, 'YXZ');
+                if (Math.abs(inside.speed) > 0.5) rider.play('walk', Math.abs(inside.speed) / 3.5);
+                else rider.play('idle');
+                rider.mixer.update(dt);
+                const tall = camera.aspect < 1;
+                camera.position.set(ROOM_X + inside.x * 0.3, tall ? 24 : 13, tall ? -23 : -18);
+                camera.lookAt(ROOM_X + inside.x * 0.3, 0, -0.5);
+                camera.fov = tall ? 62 : 52;
+                camera.updateProjectionMatrix();
+                fx.update(dt);
+                sky.position.copy(camera.position);
+                sun.position.set(ROOM_X + 10, 30, -15);
+                sun.target.position.set(ROOM_X, 0, 0);
+                renderer.render(scene, camera);
+                return;
+            }
             if (!seen) {
-                seen = { missions: game.missions, delivered: game.delivered, busted: game.busted, crashed: false, wheelie: false, heading: p.heading };
+                seen = { found: game.found, missions: game.missions, delivered: game.delivered, busted: game.busted, crashed: false, wheelie: false, heading: p.heading };
                 camHeading = p.heading;
             }
             const speed = Math.abs(p.speed);
@@ -517,25 +677,29 @@ export async function createScene(canvas) {
 
             // --- Bike and rider
             const turnRate = Math.atan2(Math.sin(p.heading - seen.heading), Math.cos(p.heading - seen.heading)) / Math.max(dt, 0.001);
-            seen = { missions: game.missions, delivered: game.delivered, busted: game.busted, crashed: crashing, wheelie: up, heading: p.heading };
+            seen = { found: seen.found, missions: game.missions, delivered: game.delivered, busted: game.busted, crashed: crashing, wheelie: up, heading: p.heading };
             // The vehicle is under the player, parked where it was left, or both gone to the depot.
             const v = game.vehicle;
             const at = game.parked || (p.mode === 'bike' || p.mode === 'car' ? p : null);
             playerCars.forEach((car) => (car.visible = false));
-            bike.visible = v.type === 'bike' && !!at;
-            const ride = v.type === 'car' ? carFor(v) : bike;
+            rigs.forEach((r) => (r.root.visible = false));
+            const bikeRig = v.type === 'bike' ? bikeFor(v) : null;
+            const ride = bikeRig ? bikeRig.root : carFor(v);
             if (at) {
                 ride.visible = true;
                 ride.position.set(at.x, 0, at.z);
                 ride.rotation.y = at.heading;
             }
-            const lean = game.parked ? 0 : crashing ? 1.35 : THREE.MathUtils.clamp(-turnRate * speed * 0.009, -0.55, 0.55);
-            bike.rotation.z += (lean - bike.rotation.z) * Math.min(1, dt * 9);
-            tilt.rotation.x = riding ? -p.wheelie : 0;
-            if (riding) wheels.forEach((w) => (w.rotation.x += (p.speed / 0.51) * dt));
-            if (p.mode === 'car') spinWheels(ride, (p.speed / 0.47) * dt);
-            paints.forEach((mat) => mat.color.setHex(v.type === 'bike' ? v.color : 0xef4444));
-            cargo.visible = o.carrying;
+            if (bikeRig) {
+                const lean = game.parked ? 0 : crashing ? 1.35 : THREE.MathUtils.clamp(-turnRate * speed * 0.009, -0.55, 0.55);
+                ride.rotation.z += (lean - ride.rotation.z) * Math.min(1, dt * 9);
+                bikeRig.tilt.rotation.x = riding ? -p.wheelie : 0;
+                if (riding) spinWheels(bikeRig.frame, (p.speed / 0.55) * dt);
+                bikeRig.cargo.visible = game.courier;
+            } else {
+                ride.userData.box.visible = game.courier;
+                if (p.mode === 'car') spinWheels(ride, (p.speed / 0.47) * dt);
+            }
 
             rider.root.visible = riding || p.mode === 'foot';
             if (riding && crashing) {
@@ -554,7 +718,7 @@ export async function createScene(canvas) {
                 else if (speed > 0.5) rider.play('walk', speed / 3.5);
                 else rider.play('idle');
             } else {
-                if (rider.root.parent !== frame) frame.add(rider.root);
+                if (bikeRig && rider.root.parent !== bikeRig.frame) bikeRig.frame.add(rider.root);
                 rider.root.position.copy(SEAT);
                 rider.root.rotation.set(0, 0, 0);
                 if (up) rider.play(trick);
@@ -576,6 +740,18 @@ export async function createScene(canvas) {
                     if (c.root.visible) c.mixer.update(dt);
                 }
             }
+            dispatcher.mixer.update(dt);
+            game.stars.forEach((s, i) => {
+                const coin = coins[i];
+                if (!coin) return;
+                coin.visible = Math.hypot(s.x - p.x, s.z - p.z) < 90;
+                coin.position.set(s.x, 1.4 + Math.sin(t * 3 + i) * 0.2, s.z);
+                coin.rotation.y = t * 3 + i;
+            });
+            if (game.found > seen.found) {
+                fx.emit(tmp.set(p.x, 1.6, p.z), { colors: [0xfacc15, 0xfff7ae], count: 30, speed: 4, up: 7, size: 0.18, life: 0.9 });
+            }
+            seen.found = game.found;
             display.forEach((d) => (d.rotation.y = t * 0.5));
             halo.scale.setScalar(1 + Math.sin(t * 3) * 0.02);
             for (const g of givers) {
@@ -635,7 +811,7 @@ export async function createScene(canvas) {
             cheer = Math.max(0, cheer - dt);
             happy.root.visible = cheer > 0;
             happy.play('cheer', 1.2);
-            customer.root.visible = !m;
+            customer.root.visible = !m && game.courier;
             standAt(customer, o.carrying ? o.drop : o.pickup);
             customer.play('wave');
             const bi = THREE.MathUtils.clamp(Math.floor(p.x / CELL), 2, GRID - 3);
@@ -665,6 +841,7 @@ export async function createScene(canvas) {
             // --- Marker and arrow
             const color = goal.color;
             marker.position.set(target.x, 0, target.z);
+            marker.scale.set(target.place ? 0.4 : 1, 1, target.place ? 0.4 : 1); // don't hide the door
             [beam, arrow, ...rings].forEach((m) => m.material.color.setHex(color));
             rings.forEach((r, i) => {
                 const k = (t * 0.6 + i / 3) % 1;
@@ -674,9 +851,17 @@ export async function createScene(canvas) {
             floating.position.set(0, 6 + Math.sin(t * 3) * 0.5, 0);
             floating.rotation.y = t * 2;
             floating.scale.setScalar(1.6);
-            floating.visible = !m && !o.carrying;
+            floating.visible = !m && game.courier && !o.carrying;
             arrow.position.set(p.x, 4.8, p.z);
             arrow.lookAt(target.x, 4.8, target.z);
+            // --- Things some missions need: flames and rubbish
+            if (m?.type === 'fire') {
+                tmp.set(target.x, 0.5, target.z);
+                fx.emit(tmp, { colors: [0xff5a1f, 0xffb020, 0xfff3b0], count: 5, speed: 2, up: 9, size: 0.7, life: 0.9, gravity: -2 });
+                fx.emit(tmp, { colors: [0x475569, 0x1f2937], count: 1, speed: 1, up: 6, size: 1, life: 1.6, gravity: -3 });
+            }
+            bag.visible = m?.type === 'clean';
+            bag.position.set(target.x, 0.6, target.z);
             fx.update(dt);
 
             // --- Camera: swings aside for wheelies, circles a crash, widens with speed
@@ -684,7 +869,8 @@ export async function createScene(canvas) {
             camHeading += diff * Math.min(1, dt * 5);
             side += ((crashing && riding ? 0.9 : up ? 0.75 : 0) - side) * Math.min(1, dt * 4);
             shake = Math.max(0, shake - dt * 1.6);
-            const from = camHeading + side;
+            if (speed > 2) yaw *= Math.max(0, 1 - dt * 2); // driving off swings the view back
+            const from = camHeading + side + yaw;
             const [distance, height] = CAMERA[p.mode];
             const wanted = distance + side * 1.5;
             const back = p.mode === 'bus' ? wanted : reach(p.x, p.z, from + Math.PI, wanted);
@@ -694,7 +880,8 @@ export async function createScene(canvas) {
             camera.position.x += (Math.random() - 0.5) * shake;
             camera.position.y += (Math.random() - 0.5) * shake;
             const ahead = 6 * Math.max(0, 1 - side);
-            camera.lookAt(p.x + Math.sin(camHeading) * ahead, 1.7, p.z + Math.cos(camHeading) * ahead);
+            const facing = camHeading + yaw;
+            camera.lookAt(p.x + Math.sin(facing) * ahead, 1.7, p.z + Math.cos(facing) * ahead);
             // A tall phone screen needs a wider vertical angle to see the same street.
             const fov = (camera.aspect < 1 ? 78 : 62) + Math.min(14, speed * 0.4);
             camera.fov += (fov - camera.fov) * Math.min(1, dt * 4);
@@ -736,6 +923,8 @@ export function drawMap(canvas, game) {
         ctx.fill();
     };
     dot(SHOP, '#facc15', 7);
+    for (const coin of game.stars) dot(coin, '#fde68a', 1.5);
+    dot(HUB, '#fb923c', 7);
     for (const stop of STOPS) dot(stop, '#e2e8f0', 2.5);
     for (const b of game.buses) dot(b, b.line === 1 ? '#f87171' : '#60a5fa', 4.5);
     if (!game.mission && !game.order.carrying) for (const g of GIVERS) dot(g, `#${g.color.toString(16).padStart(6, '0')}`, 4);

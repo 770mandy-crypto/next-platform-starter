@@ -1,8 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { action, arrivalIn, atShop, LINES, newGame, objective, step, STOPS, useVehicle, VEHICLES, WHEELIE_FLIP } from 'lib/delivery/engine';
+import { action, arrivalIn, atHub, atShop, chooseOrder, COUNTER, gearLimit, JOBS, LINES, newGame, objective, setCourier, step, STOPS, useVehicle, VEHICLES, WHEELIE_FLIP } from 'lib/delivery/engine';
 import { createScene, drawMap } from './scene';
+import { createSound } from './sound';
 
 const SAVE_KEY = 'wheelie-express-save';
 const KEYS = {
@@ -16,10 +17,11 @@ const KEYS = {
     KeyD: 'right',
     Space: 'wheelie'
 };
+const PRESSES = { KeyE: 'action', Enter: 'action', KeyX: 'shiftUp', KeyZ: 'shiftDown' };
 
 // The save lives in this browser only; the game still runs if storage is blocked.
 function loadSave() {
-    const fresh = { money: 0, vehicle: 'scooter', owned: ['scooter'] };
+    const fresh = { money: 0, vehicle: 'cruiser', courier: false, manual: false };
     try {
         const saved = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');
         // Older saves called the chosen vehicle "bike".
@@ -54,7 +56,27 @@ function busInfo(game) {
 
 function snapshot(game) {
     const goal = objective(game);
+    const p = game.player;
+    const driving = !game.inside && (p.mode === 'bike' || p.mode === 'car');
+    const from = game.inside || p;
+    const to = game.inside && goal.target.place === game.inside.place ? COUNTER : goal.target;
+    const o = game.order;
+    const spot = (s) => s.place?.name || 'ברחוב';
     return {
+        gear: driving ? p.gear : null,
+        rpm: driving ? Math.min(1, Math.abs(p.speed) / gearLimit(game.vehicle, p.mode, p.gear).top) : 0,
+        manual: game.manual,
+        inside: !!game.inside,
+        hint: goal.hint,
+        offers:
+            game.courier && !o.carrying && !game.mission
+                ? game.offers.map((x) => ({
+                      name: `${JOBS[x.type].icon} ${JOBS[x.type].name}`,
+                      text: `${x.item}: ${spot(x.pickup)} ← ${spot(x.drop)}`,
+                      meters: Math.round(Math.hypot(x.drop.x - x.pickup.x, x.drop.z - x.pickup.z)),
+                      pay: JOBS[x.type].pay
+                  }))
+                : null,
         money: game.money,
         delivered: game.delivered,
         missions: game.missions,
@@ -64,8 +86,11 @@ function snapshot(game) {
         wheelie: game.player.wheelie / WHEELIE_FLIP,
         task: goal.text,
         left: goal.left === null ? null : Math.ceil(goal.left),
-        distance: Math.round(Math.hypot(goal.target.x - game.player.x, goal.target.z - game.player.z)),
+        distance: Math.round(Math.hypot(to.x - from.x, to.z - from.z)),
         action: action(game)?.label,
+        hub: atHub(game),
+        courier: game.courier,
+        found: game.found,
         shop: atShop(game),
         bus: busInfo(game),
         messages: game.messages.map((m) => ({ ...m }))
@@ -104,12 +129,18 @@ export function WheelieExpress() {
     const gameRef = useRef(null);
     const sceneRef = useRef(null);
     const held = useRef(new Set());
-    const pressed = useRef(false); // the action button, consumed by the next step
+    const pressed = useRef({}); // one-off buttons, consumed by the next step
+    const drag = useRef(null);
+    const [orders, setOrders] = useState(false);
     const [save, setSave] = useState(null);
     const [phase, setPhase] = useState('menu'); // menu | playing
     const [hud, setHud] = useState(null);
     const [error, setError] = useState(false);
     const [ready, setReady] = useState(false);
+    const [night, setNight] = useState(false);
+    const [muted, setMuted] = useState(false);
+    const soundRef = useRef(null);
+    const mutedRef = useRef(false);
 
     useEffect(() => {
         const loaded = loadSave();
@@ -135,6 +166,8 @@ export function WheelieExpress() {
         return () => {
             gone = true;
             window.removeEventListener('resize', resize);
+            soundRef.current?.close();
+            soundRef.current = null;
             sceneRef.current?.dispose();
             sceneRef.current = null;
         };
@@ -144,7 +177,8 @@ export function WheelieExpress() {
         const keys = held.current;
         const down = (e) => {
             if (e.code === 'Escape') setPhase('menu');
-            if ((e.code === 'KeyE' || e.code === 'Enter') && !e.repeat) pressed.current = true;
+            if (PRESSES[e.code] && !e.repeat) pressed.current[PRESSES[e.code]] = true;
+            if (e.code === 'KeyH' && !e.repeat && !mutedRef.current) soundRef.current?.horn();
             if (!KEYS[e.code]) return;
             e.preventDefault();
             keys.add(`key:${e.code}`);
@@ -170,7 +204,7 @@ export function WheelieExpress() {
     const bank = useCallback(() => {
         const game = gameRef.current;
         setSave((old) => {
-            const next = { ...old, money: game.money };
+            const next = { money: game.money, vehicle: old.vehicle, courier: game.courier, manual: game.manual };
             storeSave(next);
             return next;
         });
@@ -188,10 +222,15 @@ export function WheelieExpress() {
             const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
             last = now;
             const game = gameRef.current;
-            const input = { gas: has('gas'), brake: has('brake'), wheelie: has('wheelie'), steer: has('left') - has('right'), action: pressed.current };
-            pressed.current = false;
+            const input = { gas: has('gas'), brake: has('brake'), wheelie: has('wheelie'), steer: has('left') - has('right'), ...pressed.current };
+            pressed.current = {};
             step(game, input, dt);
             sceneRef.current.draw(game, dt);
+            const { mode, speed, gear } = game.player;
+            const moving = !game.inside && (mode === 'bike' || mode === 'car');
+            // The note climbs through each gear and drops on the shift.
+            const rpm = moving ? Math.min(1, Math.abs(speed) / gearLimit(game.vehicle, mode, gear).top) : 0;
+            soundRef.current?.engine(!mutedRef.current && moving, game.vehicle.sound, rpm * 0.8, input.gas);
             drawMap(mapRef.current, game);
             if (now - shown > 80) {
                 shown = now;
@@ -206,31 +245,73 @@ export function WheelieExpress() {
         frame = requestAnimationFrame(loop);
         return () => {
             cancelAnimationFrame(frame);
+            soundRef.current?.engine(false, 50, 0, false);
             held.current.clear();
             bank();
         };
     }, [phase, bank]);
 
-    const choose = (vehicle) => {
-        const owned = save.owned.includes(vehicle.id);
-        if (!owned && save.money < vehicle.price) return;
-        const next = {
-            money: save.money - (owned ? 0 : vehicle.price),
-            vehicle: vehicle.id,
-            owned: owned ? save.owned : [...save.owned, vehicle.id]
-        };
-        setSave(next);
-        storeSave(next);
+    // Applies a change made with a button while the loop may be stopped.
+    const refresh = () => {
         const game = gameRef.current;
-        game.money = next.money;
-        useVehicle(game, vehicle.id);
         setHud((old) => old && snapshot(game));
         sceneRef.current?.draw(game, 0.016);
     };
 
+    const choose = (vehicle) => {
+        const next = { money: gameRef.current.money, vehicle: vehicle.id, courier: gameRef.current.courier, manual: gameRef.current.manual };
+        setSave(next);
+        storeSave(next);
+        useVehicle(gameRef.current, vehicle.id);
+        refresh();
+    };
+
+    const shift = () => {
+        const game = gameRef.current;
+        setCourier(game, !game.courier);
+        const next = { money: game.money, vehicle: game.vehicle.id, courier: game.courier, manual: game.manual };
+        setSave(next);
+        storeSave(next);
+        refresh();
+    };
+
+    const gearbox = () => {
+        const game = gameRef.current;
+        game.manual = !game.manual;
+        const next = { money: game.money, vehicle: game.vehicle.id, courier: game.courier, manual: game.manual };
+        setSave(next);
+        storeSave(next);
+        refresh();
+    };
+
+    const toggleNight = () => {
+        setNight(!night);
+        sceneRef.current?.setNight(!night);
+    };
+
+    const toggleMute = () => {
+        mutedRef.current = !muted;
+        setMuted(!muted);
+    };
+
     return (
         <main className="fixed inset-0 overflow-hidden select-none">
-            <canvas ref={canvasRef} className="h-full w-full touch-none" />
+            {/* Dragging across the view looks around. */}
+            <canvas
+                ref={canvasRef}
+                className="h-full w-full touch-none"
+                onPointerDown={(e) => {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    drag.current = e.clientX;
+                }}
+                onPointerMove={(e) => {
+                    if (drag.current === null) return;
+                    sceneRef.current?.look(e.clientX - drag.current);
+                    drag.current = e.clientX;
+                }}
+                onPointerUp={() => (drag.current = null)}
+                onPointerCancel={() => (drag.current = null)}
+            />
 
             <div className={phase === 'playing' ? 'pointer-events-none absolute inset-0' : 'hidden'}>
                 <div className="absolute top-2 right-2 max-w-[55%] space-y-1 rounded-xl bg-black/55 p-3 text-sm">
@@ -239,9 +320,15 @@ export function WheelieExpress() {
                         {hud?.task} · {hud?.distance} מ׳{hud?.left !== null && hud && ` · ${hud.left > 0 ? `${hud.left} שנ׳` : 'בלי בונוס'}`}
                     </div>
                     <div>
-                        משלוחים: {hud?.delivered ?? 0} · משימות: {hud?.missions ?? 0}
+                        משלוחים: {hud?.delivered ?? 0} · משימות: {hud?.missions ?? 0} · 🪙 {hud?.found ?? 0}
                     </div>
+                    {hud?.hint && <div className="text-sky-200">{hud.hint}</div>}
                     {hud?.bus && <div className="text-amber-200">{hud.bus}</div>}
+                    {hud?.offers && (
+                        <button type="button" onClick={(e) => { e.currentTarget.blur(); setOrders(!orders); }} className="pointer-events-auto mt-1 rounded-lg bg-orange-500 px-3 py-1 font-bold text-slate-950">
+                            📋 הזמנות
+                        </button>
+                    )}
                     {hud?.wanted > 0 && <div className="text-lg">{'🚨'.repeat(hud.wanted)}</div>}
                 </div>
                 <div className="absolute top-2 left-2 flex flex-col items-start gap-2" dir="ltr">
@@ -249,26 +336,71 @@ export function WheelieExpress() {
                     <button type="button" onClick={() => setPhase('menu')} className="pointer-events-auto rounded-lg bg-black/55 px-3 py-2">
                         ⏸ תפריט
                     </button>
+                    {[
+                        [night ? '☀️' : '🌙', night ? 'יום' : 'לילה', toggleNight],
+                        [muted ? '🔇' : '🔊', muted ? 'להפעיל קול' : 'להשתיק', toggleMute],
+                        ['📯', 'צופר', () => !mutedRef.current && soundRef.current?.horn()]
+                    ].map(([icon, name, press]) => (
+                        <button
+                            key={name}
+                            type="button"
+                            aria-label={name}
+                            onClick={(e) => {
+                                e.currentTarget.blur();
+                                press();
+                            }}
+                            className="pointer-events-auto h-11 w-11 rounded-full bg-black/55 text-xl"
+                        >
+                            {icon}
+                        </button>
+                    ))}
                 </div>
-                <div className="absolute bottom-28 left-3 flex flex-col items-start gap-2 sm:inset-x-0 sm:bottom-20 sm:flex-row sm:justify-center">
+                <div className="absolute bottom-64 left-3 flex flex-col items-start gap-2 sm:inset-x-0 sm:bottom-20 sm:flex-row sm:justify-center">
                     {hud?.action && (
                         <button
                             type="button"
                             onClick={(e) => {
                                 e.currentTarget.blur();
-                                pressed.current = true;
+                                pressed.current.action = true;
                             }}
                             className="pointer-events-auto rounded-full border-2 border-white/70 bg-sky-600/90 px-5 py-3 font-bold"
                         >
                             {hud.action} <span className="text-xs opacity-80 pointer-coarse:hidden">(E)</span>
                         </button>
                     )}
+                    {hud?.hub && (
+                        <button type="button" onClick={(e) => { e.currentTarget.blur(); shift(); }} className="pointer-events-auto rounded-full bg-orange-500 px-5 py-3 font-bold text-slate-950">
+                            {hud.courier ? '👋 לסיים משמרת' : '📦 להיות משלוחן'}
+                        </button>
+                    )}
                     {hud?.shop && (
                         <button type="button" onClick={() => setPhase('menu')} className="pointer-events-auto rounded-full bg-amber-400 px-5 py-3 font-bold text-slate-950">
-                            🏪 לקנות
+                            🏪 לבחור רכב
                         </button>
                     )}
                 </div>
+                {orders && hud?.offers && (
+                    <div className="pointer-events-auto absolute inset-x-3 top-1/4 z-10 mx-auto max-w-sm space-y-2 rounded-2xl bg-slate-900/95 p-3">
+                        <div className="text-center font-bold">בחרו משלוח</div>
+                        {hud.offers.map((o, i) => (
+                            <button
+                                key={i}
+                                type="button"
+                                onClick={(e) => {
+                                    e.currentTarget.blur();
+                                    chooseOrder(gameRef.current, i);
+                                    setOrders(false);
+                                    refresh();
+                                }}
+                                className="block w-full rounded-xl border border-slate-600 p-2 text-right"
+                            >
+                                <span className="block font-bold">{o.name} · תשלום ×{o.pay}</span>
+                                <span className="block text-sm text-slate-300">{o.text} · {o.meters} מ׳</span>
+                            </button>
+                        ))}
+                        <button type="button" onClick={() => setOrders(false)} className="w-full rounded-xl bg-slate-700 p-2">סגירה</button>
+                    </div>
+                )}
                 <div className="absolute inset-x-0 top-[38%] space-y-1 px-4 text-center" aria-live="polite">
                     {hud?.messages.map((m) => (
                         <div key={`${m.at}${m.text}`} className="mx-auto w-fit rounded-lg bg-black/65 px-3 py-1 font-bold">
@@ -277,9 +409,30 @@ export function WheelieExpress() {
                     ))}
                 </div>
                 <div className="absolute inset-x-0 bottom-0 flex items-end justify-between p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]" dir="ltr">
+                    <div className="flex flex-col items-start gap-2">
+                        {hud?.manual && hud.gear && (
+                            <div className="flex gap-2">
+                                {[['shiftDown', '−', 'Z'], ['shiftUp', '+', 'X']].map(([name, label, key]) => (
+                                    <button
+                                        key={name}
+                                        type="button"
+                                        aria-label={name === 'shiftUp' ? 'להעלות הילוך' : 'להוריד הילוך'}
+                                        onPointerDown={(e) => {
+                                            e.preventDefault();
+                                            pressed.current[name] = true;
+                                        }}
+                                        className="pointer-events-auto h-14 w-20 touch-none rounded-2xl border-2 border-sky-300 bg-black/50 font-bold active:bg-white/30"
+                                    >
+                                        <span className="text-xl">⚙️{label}</span>
+                                        <span className="block text-[10px] pointer-coarse:hidden">{key}</span>
+                                    </button>
+                                ))}
+                            </div>
+                        )}
                     <div className="flex gap-2">
                         <Pad name="left" label="◀" hint="← / A" held={held} className="h-20 w-20" />
                         <Pad name="right" label="▶" hint="→ / D" held={held} className="h-20 w-20" />
+                    </div>
                     </div>
                     <div className="flex items-end gap-2">
                         <Pad name="brake" label="🛑" hint="↓ / S" held={held} className="h-16 w-16" />
@@ -295,7 +448,14 @@ export function WheelieExpress() {
                             <div className={`h-full ${hud.wheelie > 0.75 ? 'bg-red-500' : 'bg-amber-300'}`} style={{ width: `${hud.wheelie * 100}%` }} />
                         </div>
                     )}
-                    <div className="rounded-lg bg-black/55 px-3 text-sm">{hud?.speed ?? 0} קמ״ש</div>
+                    {hud?.gear && (
+                        <div className="h-2 w-28 overflow-hidden rounded-full bg-black/60" dir="ltr">
+                            <div className={`h-full ${hud.rpm > 0.93 ? 'bg-red-500' : 'bg-emerald-400'}`} style={{ width: `${hud.rpm * 100}%` }} />
+                        </div>
+                    )}
+                    <div className="rounded-lg bg-black/55 px-3 text-sm">
+                        {hud?.speed ?? 0} קמ״ש{hud?.gear ? ` · הילוך ${hud.gear}${hud.manual ? '' : ' (אוטומט)'}` : ''}
+                    </div>
                 </div>
             </div>
 
@@ -310,25 +470,37 @@ export function WheelieExpress() {
                         ) : (
                             <>
                                 <p className="text-sm text-slate-300">
-                                    עולם פתוח: משלוחים, מונית, מרוץ וכלב אבוד. אפשר לרדת מהרכב (E) ולהסתובב ברחוב, לעלות על אוטובוס
-                                    בתחנה, ולקנות רכבים בחנות שבפארק המרכזי.
+                                    עולם פתוח: אופנועים כבדים ומכוניות, הכול בחינם. רוצים משלוחים? הפכו למשלוחנים. יש גם מונית, מרוץ,
+                                    כלב אבוד, שריפות, עיתונים ועוד. נכנסים לבניינים ברגל, גוררים את המסך כדי להסתכל מסביב. E פעולה, X/Z
+                                    הילוכים, H צופר.
                                 </p>
                                 <div className="text-xl font-bold">₪{save?.money ?? 0}</div>
+                                <button
+                                    type="button"
+                                    disabled={!ready}
+                                    onClick={shift}
+                                    aria-pressed={!!save?.courier}
+                                    className={`w-full rounded-xl border-2 p-3 font-bold ${save?.courier ? 'border-orange-400 bg-orange-500/20' : 'border-slate-600'}`}
+                                >
+                                    📦 {save?.courier ? 'אני משלוחן (לחצו לסיום המשמרת)' : 'להיות משלוחן'}
+                                </button>
+                                <button type="button" disabled={!ready} onClick={gearbox} className="w-full rounded-xl border-2 border-slate-600 p-3 font-bold">
+                                    ⚙️ הילוכים: {save?.manual ? 'ידני' : 'אוטומטי'} (לחצו להחלפה)
+                                </button>
                                 {['bike', 'car'].map((type) => (
                                     <div key={type}>
-                                        <div className="mb-1 text-right font-bold">{type === 'bike' ? '🛵 אופנועים' : '🚗 מכוניות'}</div>
-                                        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                                        <div className="mb-1 text-right font-bold">{type === 'bike' ? '🏍️ אופנועים' : '🚗 מכוניות'} · חינם</div>
+                                        <div className="grid grid-cols-4 gap-2">
                                             {VEHICLES.filter((v) => v.type === type).map((v) => (
                                                 <button
                                                     key={v.id}
                                                     type="button"
                                                     onClick={() => choose(v)}
-                                                    disabled={!ready || !save || (!save.owned.includes(v.id) && save.money < v.price)}
-                                                    className={`rounded-xl border-2 p-2 text-sm disabled:opacity-40 ${save?.vehicle === v.id ? 'border-emerald-400' : 'border-slate-600'}`}
+                                                    disabled={!ready}
+                                                    className={`rounded-xl border-2 p-2 text-sm ${save?.vehicle === v.id ? 'border-emerald-400' : 'border-slate-600'}`}
                                                 >
                                                     <span className="mx-auto mb-1 block h-2 w-8 rounded" style={{ background: `#${v.color.toString(16).padStart(6, '0')}` }} />
                                                     <span className="block font-bold">{v.name}</span>
-                                                    <span className="block text-xs">{save?.owned.includes(v.id) ? 'שלך' : `₪${v.price}`}</span>
                                                 </button>
                                             ))}
                                         </div>
@@ -339,6 +511,9 @@ export function WheelieExpress() {
                                     disabled={!ready}
                                     onClick={(e) => {
                                         e.currentTarget.blur();
+                                        // Browsers only start audio from a tap or click.
+                                        soundRef.current ||= createSound();
+                                        soundRef.current?.resume();
                                         setPhase('playing');
                                     }}
                                     className="w-full rounded-xl bg-emerald-500 py-3 text-xl font-bold text-slate-950"

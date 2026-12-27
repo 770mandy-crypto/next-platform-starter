@@ -363,6 +363,137 @@ def wheels(x, front, rear, radius, rim):
         join(p, 'wheel_' + tag, (cx, y, radius))
 
 
+def moto_wheel(name, y, radius, width, rim, accent):
+    black = mat('Tyre', 0x0c0c10, 0.85)
+    disc = mat('Disc', 0x9ca3af, 0.3, 1.0)
+    z = radius
+    p = [ring(radius - width, width, (0, y, z), black), ring(radius - 2 * width, 0.04, (0, y, z), rim),
+         rod((-width, y, z), (width, y, z), 0.11, rim),
+         ring(radius * 0.42, 0.025, (width * 0.7, y, z), disc), ring(radius * 0.42, 0.025, (-width * 0.7, y, z), disc)]
+    for i in range(9):
+        a = i * math.tau / 9
+        r = radius - 2 * width
+        p.append(rod((0, y, z), (0, y + r * math.sin(a), z + r * math.cos(a)), 0.032, accent, seg=8))
+    join(p, name, (0, y, z))
+
+
+def heavy_bike(kind):
+    """A big motorcycle: engine block, wide tyres, twin pipes. Same seat and handlebar as the scooter."""
+    reset()
+    color = {'cruiser': 0x111827, 'super': 0xdc2626, 'touring': 0x1d4ed8}[kind]
+    paint = coat(mat('Paint', color, 0.18, 0.6))
+    chrome = mat('Chrome', 0xe2e8f0, 0.1, 1.0)
+    metal = mat('Engine', 0x4b5563, 0.35, 0.9)
+    black = mat('Trim', 0x15161c, 0.5, 0.3)
+    seat = mat('Seat', 0x1f1a17, 0.65)
+    lamp = mat('Lamp', 0xfff3b0, 0.15, 0, 5.0)
+    tail = mat('Tail', 0xff1f2f, 0.25, 0, 3.5)
+    glass = coat(mat('Glass', 0x1e3a5f, 0.04, 0.7))
+    cruiser, sporty = kind == 'cruiser', kind == 'super'
+    fy, ry = (-1.42 if cruiser else -1.15), 1.12
+    fr, rr = (0.58, 0.56) if cruiser else (0.55, 0.57)
+    moto_wheel('wheel_front', fy, fr, 0.14 if cruiser else 0.16, chrome, chrome if cruiser else black)
+    moto_wheel('wheel_rear', ry, rr, 0.24 if cruiser else 0.21, chrome, chrome if cruiser else black)
+
+    # The engine: the heart of a heavy bike.
+    p = [cube((0.5, 0.75, 0.42), (0, 0.02, 0.55), metal, bevel=0.1),
+         rod((-0.3, 0.12, 0.52), (0.3, 0.12, 0.52), 0.22, chrome, seg=24)]
+    for dy, tilt in ((-0.22, -0.45), (0.22, 0.45)):
+        base = Vector((0, dy, 0.7))
+        axis = Vector((0, tilt, 1)).normalized()
+        p.append(rod(base, base + axis * 0.38, 0.17, black))
+        for k in range(5):
+            at = base + axis * (0.04 + k * 0.075)
+            p.append(rod(at, at + axis * 0.028, 0.215, chrome if cruiser else metal))
+    for sx in (-1, 1):
+        x = sx * 0.3
+        p += [rod((x, -0.35, 0.72), (x, -0.55, 0.38), 0.07, chrome),
+              rod((x, -0.55, 0.38), (x, 0.45, 0.34), 0.07, chrome),
+              rod((x, 0.45, 0.34), (x * 1.1, 1.55, 0.42 if cruiser else 0.72), 0.09, chrome, r2=0.14),
+              rod((sx * 0.17, ry, rr), (sx * 0.2, 0.25, 0.62), 0.07, black),
+              rod((sx * 0.21, ry - 0.12, rr + 0.12), (sx * 0.22, 0.75, 1.0), 0.06, chrome),
+              rod((sx * 0.19, fy, fr), (sx * 0.19, -0.66, 1.42), 0.075, chrome),
+              rod((sx * 0.19, -0.79, 1.08), (sx * 0.19, -0.66, 1.42), 0.095, black),
+              rod((sx * 0.19, -0.66, 1.42), (sx * 0.42, -0.62, 1.55), 0.035, chrome),
+              rod((sx * 0.4, -0.62, 1.55), (sx * 0.62, -0.58, 1.55), 0.055, black),
+              ball((0.11, 0.05, 0.07), (sx * 0.56, -0.66, 1.74), chrome, seg=12),
+              rod((sx * 0.46, -0.62, 1.56), (sx * 0.56, -0.66, 1.72), 0.018, chrome, seg=8),
+              ball((0.06, 0.08, 0.06), (sx * 0.3, -0.86, 1.2), mat('Blink', 0xffa62b, 0.3, 0, 2.0), seg=10),
+              cube((0.16, 0.32, 0.05), (sx * 0.4, -0.35 if cruiser else 0.05, 0.42), black, bevel=0.02)]
+
+    # Tank and saddle.
+    p += [loft([(-0.72, 0.98, 1.18, 0.14), (-0.5, 0.9, 1.34, 0.32), (-0.2, 0.86, 1.34, 0.34),
+                (0.05, 0.86, 1.14, 0.24)], paint, 2, 0.6),
+          ball((0.07, 0.07, 0.03), (0, -0.33, 1.35), chrome, seg=12),
+          loft([(0.0, 0.88, 1.06, 0.2), (0.3, 0.84, 1.03, 0.29), (0.62, 0.9, 1.08, 0.24), (0.85, 0.98, 1.24, 0.18)],
+               seat, 1, 0.55)]
+    # Fenders that hug the tyres.
+    for y, r, hw, lo, hi in ((ry, rr, 0.27, -55, 75), (fy, fr, 0.19, -45, 50)):
+        steps = 7
+        sections = []
+        for k in range(steps + 1):
+            a = math.radians(lo + (hi - lo) * k / steps)
+            top = r + (r + 0.09) * math.cos(a)
+            sections.append((y + (r + 0.09) * math.sin(a), top - 0.05, top + 0.06, hw))
+        p.append(loft(sections, paint, 1, 0.6))
+    p += [cube((0.26, 0.07, 0.09), (0, ry + rr + 0.08, 0.95 if cruiser else 1.1), tail, bevel=0.03),
+          cube((0.36, 0.03, 0.2), (0, ry + rr + 0.1, 0.72), mat('Plate', 0xfacc15, 0.4), bevel=0.02)]
+
+    if sporty:
+        p += [loft([(-1.12, 1.0, 1.28, 0.1), (-0.95, 0.72, 1.45, 0.33), (-0.6, 0.45, 1.4, 0.4), (-0.15, 0.36, 0.95, 0.42),
+                    (0.3, 0.4, 0.72, 0.34), (0.55, 0.5, 0.66, 0.16)], paint, 2, 0.55),
+              loft([(0.55, 0.95, 1.12, 0.2), (0.95, 1.05, 1.34, 0.22), (1.35, 1.2, 1.44, 0.15), (1.6, 1.3, 1.4, 0.05)],
+                   paint, 2, 0.6),
+              loft([(-0.98, 1.4, 1.48, 0.22), (-0.8, 1.45, 1.72, 0.2), (-0.68, 1.55, 1.68, 0.14)], glass, 2, 0.7)]
+        for sx in (-1, 1):
+            p.append(ball((0.11, 0.07, 0.06), (sx * 0.17, -1.08, 1.2), lamp, seg=12))
+    else:
+        p += [ball((0.2, 0.17, 0.19), (0, -0.82, 1.38), paint if not cruiser else chrome),
+              ball((0.15, 0.06, 0.14), (0, -0.98, 1.38), lamp)]
+        if not cruiser:  # tall screen and side cases
+            p += [loft([(-0.86, 1.45, 1.6, 0.34), (-0.72, 1.55, 2.02, 0.3), (-0.62, 1.8, 2.04, 0.2)], glass, 2, 0.7),
+                  loft([(-1.0, 0.95, 1.3, 0.2), (-0.75, 0.8, 1.52, 0.44), (-0.45, 0.8, 1.3, 0.42),
+                        (-0.25, 0.85, 1.05, 0.2)], paint, 2, 0.6)]
+            for sx in (-1, 1):
+                p.append(cube((0.24, 0.72, 0.46), (sx * 0.46, 1.15, 0.95), paint, bevel=0.1))
+        else:  # a backrest for the chopper look
+            for sx in (-0.17, 0.17):
+                p.append(rod((sx, 0.85, 1.1), (sx, 1.05, 1.68), 0.035, chrome))
+            p.append(cube((0.42, 0.1, 0.24), (0, 1.03, 1.62), seat, bevel=0.05))
+    join(p, 'body')
+
+    orange, white = mat('Box', 0xff7a18, 0.45), mat('Stripe', 0xffffff, 0.4)
+    y = 1.4
+    box = [cube((0.8, 0.64, 0.66), (0, y, 1.72), orange, bevel=0.08),
+           cube((0.84, 0.68, 0.1), (0, y, 2.05), black, bevel=0.04),
+           ring(0.16, 0.035, (0, y + 0.33, 1.72), white, 'Y')]
+    for sx in (-0.41, 0.41):
+        box.append(cube((0.02, 0.58, 0.12), (sx, y, 1.72), white))
+    join(box, 'box', (0, y, 1.4))
+    export('bike_' + kind)
+
+
+def hub():
+    """The delivery hub: a little warehouse with a counter and stacks of parcels."""
+    wall, roof = mat('hubWall', 0xfb923c, 0.7), mat('hubRoof', 0x1e293b, 0.5, 0.3)
+    glow = mat('hubGlow', 0xfff1c2, 0.3, 0, 2.0)
+    card, tape = mat('card', 0xc8a06a, 0.9), mat('tape', 0x7c4a2d, 0.6)
+    # It faces +X, towards the road.
+    p = [cube((5.4, 11.6, 4.6), (0, 0, 2.3), wall, bevel=0.25),
+         cube((6.2, 12.2, 0.45), (0.2, 0, 4.75), roof, bevel=0.1),
+         cube((0.2, 4.2, 2.7), (2.72, -2.6, 1.45), glow, bevel=0.05),
+         cube((0.2, 3.2, 2.9), (2.72, 2.8, 1.5), roof, bevel=0.05),
+         cube((1.5, 5.0, 0.16), (3.3, -2.6, 3.15), mat('hubAwning', 0xffffff, 0.6), bevel=0.05),
+         cube((0.7, 4.4, 0.8), (3.05, -2.6, 0.4), roof, bevel=0.06),
+         cube((1.9, 1.9, 1.9), (0, 0, 6.0), card, bevel=0.12), cube((1.92, 0.4, 1.92), (0, 0, 6.0), tape)]
+    for x, y, z, s in ((3.6, 3.9, 0.45, 0.9), (3.6, 4.95, 0.4, 0.8), (3.6, 4.35, 1.22, 0.65), (3.9, 1.0, 0.3, 0.6)):
+        p += [cube((s, s, s), (x, y, z), card, bevel=0.05), cube((s + 0.02, s * 0.2, s + 0.02), (x, y, z), tape)]
+    join(p, 'hub')
+    coin = mat('coin', 0xfacc15, 0.2, 0.8, 0.8)
+    join([ring(0.62, 0.14, (0, 0, 0), coin, 'Y'), rod((0, -0.08, 0), (0, 0.08, 0), 0.55, coin, seg=28),
+          cube((0.14, 0.24, 0.55), (0, 0, 0), mat('coinMark', 0xfff7d6, 0.3, 0.5, 2.0), bevel=0.04)], 'coin')
+
+
 # Per model: body sections, roof sections, wheel track/axles/radius and paint.
 CARS = {
     'sedan': dict(
@@ -599,6 +730,64 @@ def props():
           rod((0, 0, 2.1), (0, 0, 3.2), 0.16, water, r2=0.03), ball((0.3, 0.3, 0.3), (0, 0, 3.2), water)], 'fountain')
 
 
+def interiors():
+    """Furniture for the rooms. Each piece stands on the floor at the origin, facing +Y."""
+    reset()
+    wood, dark = mat('wood', 0xb7793f, 0.6), mat('darkWood', 0x6b4226, 0.6)
+    iron, white = mat('iron', 0x334155, 0.35, 0.8), mat('white', 0xf8fafc, 0.4)
+    screen = mat('screen', 0x38bdf8, 0.2, 0, 2.5)
+    red, green, blue = mat('red', 0xef4444, 0.6), mat('green', 0x22a45d, 0.8), mat('fabric', 0x6366f1, 0.9)
+    pot, steel = mat('pot', 0xc2410c, 0.7), mat('steel', 0xcbd5e1, 0.2, 0.9)
+
+    def legs(w, d, h):
+        return [rod((x, y, 0), (x, y, h), 0.06, iron) for x in (-w, w) for y in (-d, d)]
+
+    join([cube((2.6, 1.4, 0.12), (0, 0, 1.0), wood, bevel=0.04), *legs(1.15, 0.55, 1.0),
+          cube((1.1, 0.08, 0.7), (0, -0.3, 1.55), iron, bevel=0.03), cube((0.98, 0.02, 0.58), (0, -0.25, 1.55), screen),
+          rod((0, -0.3, 1.0), (0, -0.3, 1.25), 0.06, iron), cube((0.8, 0.3, 0.05), (0, 0.2, 1.08), iron),
+          cube((0.8, 0.75, 0.14), (0, 1.0, 0.6), blue, bevel=0.06), cube((0.8, 0.14, 0.9), (0, 1.35, 1.1), blue, bevel=0.06),
+          rod((0, 1.0, 0), (0, 1.0, 0.55), 0.08, iron), ball((0.13, 0.13, 0.15), (0.9, 0.1, 1.2), red, seg=10)], 'desk')
+    join([cube((4.4, 1.4, 1.2), (0, 0, 0.6), dark, bevel=0.1), cube((4.7, 1.7, 0.12), (0, 0, 1.25), white, bevel=0.04),
+          cube((3.6, 0.06, 0.18), (0, 0.72, 0.8), screen), cube((0.8, 0.08, 0.55), (-1.2, -0.2, 1.65), iron, bevel=0.03)], 'reception')
+    join([cube((6.0, 1.3, 1.15), (0, 0, 0.58), red, bevel=0.1), cube((6.3, 1.6, 0.14), (0, 0, 1.22), white, bevel=0.04),
+          cube((1.3, 0.8, 0.6), (-1.8, 0, 1.6), mat('glassBox', 0x7dd3fc, 0.05, 0.5), bevel=0.08),
+          cube((0.6, 0.5, 0.35), (1.7, 0, 1.47), iron, bevel=0.06),
+          ball((0.45, 0.45, 0.07), (0.4, 0.1, 1.33), mat('pizza', 0xf59e0b, 0.7), seg=16)], 'counter')
+    join([cube((2.2, 1.3, 2.2), (0, 0, 1.1), steel, bevel=0.14), cube((1.4, 0.06, 0.9), (0, 0.67, 1.2), mat('fire', 0xff7a18, 0.3, 0, 3.0), bevel=0.02),
+          rod((0, -0.1, 2.2), (0, -0.1, 3.6), 0.28, iron)], 'oven')
+    books = [cube((3.0, 0.9, 2.8), (0, -0.1, 1.4), dark, bevel=0.05)]
+    for row, z in enumerate((0.55, 1.45, 2.35)):
+        for k in range(9):
+            books.append(cube((0.22, 0.3, 0.55 + (k + row) % 3 * 0.07), (-1.2 + k * 0.3, 0.3, z), (red, green, blue, white)[(k + row) % 4], bevel=0.02))
+        books.append(cube((2.85, 0.5, 0.08), (0, 0.25, z - 0.38), wood))
+    join(books, 'shelf')
+    join([rod((0, 0, 0), (0, 0, 0.7), 0.35, pot, r2=0.48), ball((0.55, 0.55, 0.65), (0, 0, 1.25), green, seg=10),
+          ball((0.38, 0.38, 0.45), (0.25, 0.1, 1.8), green, seg=10)], 'plant')
+    join([cube((0.8, 0.8, 1.2), (0, 0, 0.6), white, bevel=0.1), rod((0, 0, 1.2), (0, 0, 2.0), 0.3, mat('water', 0x38bdf8, 0.05, 0.4, 0.6))], 'cooler')
+    table = [rod((0, 0, 0.98), (0, 0, 1.08), 1.0, white, seg=28), rod((0, 0, 0), (0, 0, 1.0), 0.1, iron),
+             rod((0, 0, 0), (0, 0, 0.08), 0.6, iron), ball((0.12, 0.12, 0.2), (0, 0, 1.25), red, seg=10)]
+    for x in (-1.25, 1.25):
+        table += [cube((0.6, 0.6, 0.1), (x, 0, 0.6), wood, bevel=0.03), cube((0.1, 0.6, 0.7), (x * 1.22, 0, 1.0), wood, bevel=0.03),
+                  rod((x, 0, 0), (x, 0, 0.6), 0.07, iron)]
+    join(table, 'table')
+    join([cube((4.0, 1.5, 0.6), (0, 0, 0.5), blue, bevel=0.22), cube((4.0, 0.45, 1.0), (0, -0.62, 1.1), blue, bevel=0.2),
+          *[cube((0.45, 1.5, 0.8), (x, 0, 0.75), blue, bevel=0.2) for x in (-2.0, 2.0)],
+          cube((0.9, 0.3, 0.6), (-1.0, -0.3, 1.1), mat('pillow', 0xfacc15, 0.8), bevel=0.14)], 'sofa')
+    join([cube((3.0, 0.8, 0.7), (0, 0, 0.35), dark, bevel=0.08), cube((2.8, 0.14, 1.6), (0, 0, 1.6), iron, bevel=0.04),
+          cube((2.62, 0.02, 1.42), (0, 0.09, 1.6), screen)], 'tv')
+    join([cube((3.8, 4.2, 0.6), (0, 0, 0.35), dark, bevel=0.1), cube((3.6, 3.9, 0.4), (0, 0, 0.8), white, bevel=0.18),
+          cube((3.66, 2.6, 0.16), (0, 0.6, 1.03), red, bevel=0.07), cube((1.4, 0.8, 0.3), (-0.8, -1.4, 1.1), white, bevel=0.14),
+          cube((1.4, 0.8, 0.3), (0.8, -1.4, 1.1), white, bevel=0.14), cube((3.8, 0.2, 1.7), (0, -2.1, 0.85), dark, bevel=0.08)], 'bed')
+    # The doorway seen from the street; it faces -Y, which is forward in the game.
+    frame = mat('doorFrame', 0xfacc15, 0.3, 0.4, 1.2)
+    join([cube((2.2, 0.25, 3.1), (0, 0, 1.55), mat('doorGlass', 0x0f2a4a, 0.05, 0.6), bevel=0.04),
+          *[cube((0.22, 0.45, 3.3), (x, 0, 1.65), frame, bevel=0.05) for x in (-1.2, 1.2)],
+          cube((2.65, 0.45, 0.25), (0, 0, 3.3), frame, bevel=0.06), cube((0.08, 0.3, 3.1), (0, -0.02, 1.55), frame),
+          *[rod((x, -0.22, 1.2), (x, -0.22, 1.8), 0.05, steel) for x in (-0.22, 0.22)],
+          cube((2.6, 1.1, 0.14), (0, -0.6, 0.07), mat('mat', 0xdc2626, 0.9), bevel=0.04)], 'door')
+    export('interior')
+
+
 def build():
     os.makedirs(OUT, exist_ok=True)
     reset()
@@ -616,6 +805,8 @@ def build():
     export('bike')
     for kind in CARS:
         car(kind)
+    for kind in ('cruiser', 'super', 'touring'):
+        heavy_bike(kind)
     bus()
     shelter()
     dog()
@@ -624,7 +815,9 @@ def build():
                               (0x8b7fe0, 0xf5e6ff, 6), (0xf2d06b, 0x9a5b13, 3))):
         building(i, *look)
     props()
+    hub()
     export('city')
+    interiors()
 
 
 if __name__ == '__main__':
