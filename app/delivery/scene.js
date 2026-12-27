@@ -8,7 +8,7 @@ import { clone as cloneRigged } from 'three/addons/utils/SkeletonUtils.js';
 import { CELL, COUNTER, GIVERS, GRID, HALF_ROAD, HUB, HUB_HOUSE, isPark, isWall, LAYOUTS, LINES, objective, PLACES, ROOM, SHOP, SIZE, STOPS } from 'lib/delivery/engine';
 
 const MODELS = [
-    'courier', 'cop', 'person', 'person_long', 'person_bun', 'person_beard', 'car_pickup', 'car_limo', 'car_classic', 'dog', 'bike', 'bike_cruiser', 'bike_super', 'bike_touring', 'bus', 'busstop', 'city',
+    'courier', 'cop', 'person', 'person_long', 'person_bun', 'person_beard', 'car_pickup', 'car_limo', 'car_classic', 'dog', 'bike', 'bike_cruiser', 'bike_super', 'bike_touring', 'bike_chopper', 'bike_adventure', 'bike_cafe', 'bus', 'busstop', 'city',
     'interior', 'car_police', 'car_sedan', 'car_van', 'car_taxi', 'car_hatch', 'car_suv', 'car_sport', 'car_super'
 ];
 // How far behind and above the camera sits in each way of getting around.
@@ -139,7 +139,7 @@ function buildCity(scene, models) {
                 if (i !== 4 || j !== 4) place('fountain', cx, cz);
                 continue;
             }
-            place(`bld${(i * 3 + j * 2) % 5}`, cx, cz, (((i + j) % 4) * Math.PI) / 2, 0.92);
+            place(`bld${(i * 3 + j * 2) % 10}`, cx, cz, (((i + j) % 4) * Math.PI) / 2, 0.92);
             for (const [dx, dz] of [
                 [1, 1],
                 [-1, -1]
@@ -159,7 +159,7 @@ function buildCity(scene, models) {
             [-CELL / 2, (i + 0.5) * CELL],
             [SIZE + CELL / 2, (i + 0.5) * CELL]
         ])
-            place(`bld${Math.abs(i * 7 + Math.round(x)) % 5}`, x, z, 0, 0.95, 1.5);
+            place(`bld${Math.abs(i * 7 + Math.round(x)) % 10}`, x, z, 0, 0.95, 1.5);
     }
     for (const [material, list] of groups) {
         const mesh = new THREE.Mesh(mergeGeometries(list), material);
@@ -337,6 +337,8 @@ export async function createScene(canvas) {
     const sky = buildSky(scene);
     buildCity(scene, models);
     const fx = particles(scene);
+    // What the vehicle did last frame, for the suspension and the exhaust.
+    const motion = { speed: 0, pitch: 0, gear: 1 };
 
     // --- Motorcycles, one rig per model; the courier sits on whichever is in use
     const rigs = new Map();
@@ -352,7 +354,8 @@ export async function createScene(canvas) {
             tilt.add(frame);
             root.add(tilt);
             scene.add(root);
-            rigs.set(v.id, { root, tilt, frame, cargo: frame.getObjectByName('box') });
+            const body = frame.getObjectByName('body');
+            rigs.set(v.id, { root, tilt, frame, body, rest: body?.position.y ?? 0, cargo: frame.getObjectByName('box') });
         }
         return rigs.get(v.id);
     };
@@ -422,13 +425,16 @@ export async function createScene(canvas) {
         ['car_suv', 0x334155],
         ['bike_cruiser', 0x111827],
         ['bike_super', 0xdc2626],
-        ['bike_touring', 0x1d4ed8]
+        ['bike_touring', 0x1d4ed8],
+        ['bike_chopper', 0x7f1d1d],
+        ['bike_adventure', 0x166534],
+        ['bike_cafe', 0xd97706]
     ].map(([name, color], i) => {
         const model = vehicleModel(models[name]);
         recolor(model, 'Paint', color);
         const cargoBox = model.getObjectByName('box');
         if (cargoBox) cargoBox.visible = false;
-        const at = (i / 6) * Math.PI * 2 + Math.PI / 6;
+        const at = (i / 9) * Math.PI * 2 + Math.PI / 6;
         model.position.set(Math.sin(at) * 11, 0.1, Math.cos(at) * 11);
         showroom.add(model);
         return model;
@@ -747,7 +753,31 @@ export async function createScene(canvas) {
                 ride.position.set(at.x, 0, at.z);
                 ride.rotation.y = at.heading;
             }
+            // Weight moves back under power and forward under braking.
+            const driving = p.mode === 'bike' || p.mode === 'car';
+            const pull = THREE.MathUtils.clamp((speed - motion.speed) / Math.max(dt, 0.001) / 40, -1, 1);
+            motion.pitch += (pull - motion.pitch) * Math.min(1, dt * 7);
+            const bump = driving && speed > 1 ? Math.sin(t * 23) * 0.012 * Math.min(1, speed / 25) : Math.sin(t * 38) * 0.004;
+            const behind = (far, height) => tmp.set(p.x - Math.sin(p.heading) * far, height, p.z - Math.cos(p.heading) * far);
+            if (driving && !crashing) {
+                // Wheelspin when pulling away, flames from the pipe on a fast up-shift.
+                if (pull > 0.25 && speed < 12) fx.emit(behind(1.6, 0.25), { colors: [0xe5e7eb, 0xcbd5e1], count: 2, speed: 2, up: 1.5, size: 0.45, life: 0.7, gravity: -1.5 });
+                if (p.gear > motion.gear && speed > 8) fx.emit(behind(1.9, 0.55), { colors: [0xfff3b0, 0xff7a18, 0x60a5fa], count: 14, speed: 4, up: 1, size: 0.16, life: 0.3 });
+                if (pull < -0.4 && speed > 20) fx.emit(behind(1.2, 0.1), { colors: [0x9ca3af], count: 2, speed: 1, up: 0.5, size: 0.3, life: 0.5, gravity: -1 });
+            }
+            motion.speed = speed;
+            motion.gear = p.gear;
+            if (bikeRig && bikeRig.body) {
+                bikeRig.body.position.y = bikeRig.rest + bump - Math.abs(motion.pitch) * 0.05;
+                bikeRig.body.rotation.x = -motion.pitch * 0.05;
+            } else if (!bikeRig) {
+                ride.position.y = driving ? bump : 0;
+                ride.rotation.x = -motion.pitch * 0.03;
+                const roll = driving ? THREE.MathUtils.clamp(turnRate * speed * 0.0016, -0.09, 0.09) : 0;
+                ride.rotation.z += (roll - ride.rotation.z) * Math.min(1, dt * 6);
+            }
             if (bikeRig) {
+                if (riding && Math.abs(ride.rotation.z) > 0.45 && speed > 24) fx.emit(behind(0.5, 0.1), { colors: [0xfff3b0, 0xffb020], count: 3, speed: 3, up: 2, size: 0.09, life: 0.3 });
                 const lean = game.parked ? 0 : crashing ? 1.35 : THREE.MathUtils.clamp(-turnRate * speed * 0.009, -0.55, 0.55);
                 ride.rotation.z += (lean - ride.rotation.z) * Math.min(1, dt * 9);
                 bikeRig.tilt.rotation.x = riding ? -p.wheelie : 0;
@@ -776,8 +806,11 @@ export async function createScene(canvas) {
                 else rider.play('idle');
             } else {
                 if (bikeRig && rider.root.parent !== bikeRig.frame) bikeRig.frame.add(rider.root);
+                // Tuck in at speed, sit back when braking.
+                const tuck = up ? 0 : Math.min(0.22, speed / 220) + Math.max(0, motion.pitch) * 0.08 - Math.max(0, -motion.pitch) * 0.12;
                 rider.root.position.copy(SEAT);
-                rider.root.rotation.set(0, 0, 0);
+                rider.root.position.y += bump * 2;
+                rider.root.rotation.set(tuck, 0, 0);
                 if (up) rider.play(trick);
                 else if (cheer > 0.6) rider.play('victory', 1.2);
                 else rider.play('ride', 0.6 + speed / 20);

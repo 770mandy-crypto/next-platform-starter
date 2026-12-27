@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { action, arrivalIn, atHub, atShop, cancelPack, chooseOrder, COUNTER, gearLimit, JOBS, leaveKitchen, pack, seal, serve, LINES, newGame, objective, setCourier, step, STOPS, useVehicle, VEHICLES, WHEELIE_FLIP } from 'lib/delivery/engine';
+import { action, arrivalIn, atHub, atShop, cancelPack, chooseOrder, COUNTER, gearLimit, JOBS, leaveKitchen, pack, ROLES, seal, serve, setRole, LINES, newGame, objective, setCourier, step, STOPS, useVehicle, VEHICLES, WHEELIE_FLIP } from 'lib/delivery/engine';
 import { createScene, drawMap } from './scene';
 import { createSound } from './sound';
 import { kitchenChoose, kitchenNext, kitchenOven, kitchenTap } from 'lib/delivery/kitchen';
@@ -23,7 +23,7 @@ const PRESSES = { KeyE: 'action', Enter: 'action', KeyX: 'shiftUp', KeyZ: 'shift
 
 // The save lives in this browser only; the game still runs if storage is blocked.
 function loadSave() {
-    const fresh = { money: 0, vehicle: 'cruiser', courier: false, manual: false };
+    const fresh = { money: 0, vehicle: 'cruiser', courier: false, manual: false, role: 'all' };
     try {
         const saved = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');
         // Older saves called the chosen vehicle "bike".
@@ -145,6 +145,7 @@ export function WheelieExpress() {
     const [ready, setReady] = useState(false);
     const [night, setNight] = useState(false);
     const [muted, setMuted] = useState(false);
+    const [radio, setRadio] = useState(false);
     const soundRef = useRef(null);
     const mutedRef = useRef(false);
 
@@ -210,7 +211,7 @@ export function WheelieExpress() {
     const bank = useCallback(() => {
         const game = gameRef.current;
         setSave((old) => {
-            const next = { money: game.money, vehicle: old.vehicle, courier: game.courier, manual: game.manual };
+            const next = { money: game.money, vehicle: old.vehicle, courier: game.courier, manual: game.manual, role: game.role };
             storeSave(next);
             return next;
         });
@@ -222,6 +223,7 @@ export function WheelieExpress() {
         let last = performance.now();
         let shown = 0;
         let money = gameRef.current.money;
+        let lastGear = gameRef.current.player.gear;
         const has = (action) =>
             held.current.has(`pad:${action}`) || Object.entries(KEYS).some(([code, a]) => a === action && held.current.has(`key:${code}`));
         const loop = (now) => {
@@ -236,7 +238,10 @@ export function WheelieExpress() {
             const moving = !game.inside && (mode === 'bike' || mode === 'car');
             // The note climbs through each gear and drops on the shift.
             const rpm = moving ? Math.min(1, Math.abs(speed) / gearLimit(game.vehicle, mode, gear).top) : 0;
-            soundRef.current?.engine(!mutedRef.current && moving, game.vehicle.sound, rpm * 0.8, input.gas);
+            const kind = mode === 'car' ? 'car' : game.vehicle.sound >= 65 ? 'four' : 'twin';
+            if (moving && gear !== lastGear && !mutedRef.current) soundRef.current?.shift(gear > lastGear);
+            lastGear = gear;
+            soundRef.current?.engine(!mutedRef.current && moving, kind, game.vehicle.sound, rpm, input.gas);
             const near = game.wanted ? Math.min(...game.cops.map((c) => Math.hypot(c.x - game.player.x, c.z - game.player.z))) : Infinity;
             soundRef.current?.siren(mutedRef.current || game.inside ? 0 : Math.max(0, 1 - near / 110));
             drawMap(mapRef.current, game);
@@ -253,7 +258,9 @@ export function WheelieExpress() {
         frame = requestAnimationFrame(loop);
         return () => {
             cancelAnimationFrame(frame);
-            soundRef.current?.engine(false, 50, 0, false);
+            soundRef.current?.engine(false, 'twin', 50, 0, false);
+            soundRef.current?.music(false);
+            setRadio(false);
             soundRef.current?.siren(0);
             held.current.clear();
             bank();
@@ -268,7 +275,7 @@ export function WheelieExpress() {
     };
 
     const choose = (vehicle) => {
-        const next = { money: gameRef.current.money, vehicle: vehicle.id, courier: gameRef.current.courier, manual: gameRef.current.manual };
+        const next = { money: gameRef.current.money, vehicle: vehicle.id, courier: gameRef.current.courier, manual: gameRef.current.manual, role: gameRef.current.role };
         setSave(next);
         storeSave(next);
         useVehicle(gameRef.current, vehicle.id);
@@ -278,7 +285,7 @@ export function WheelieExpress() {
     const shift = () => {
         const game = gameRef.current;
         setCourier(game, !game.courier);
-        const next = { money: game.money, vehicle: game.vehicle.id, courier: game.courier, manual: game.manual };
+        const next = { money: game.money, vehicle: game.vehicle.id, courier: game.courier, manual: game.manual, role: game.role };
         setSave(next);
         storeSave(next);
         refresh();
@@ -287,10 +294,24 @@ export function WheelieExpress() {
     const gearbox = () => {
         const game = gameRef.current;
         game.manual = !game.manual;
-        const next = { money: game.money, vehicle: game.vehicle.id, courier: game.courier, manual: game.manual };
+        const next = { money: game.money, vehicle: game.vehicle.id, courier: game.courier, manual: game.manual, role: game.role };
         setSave(next);
         storeSave(next);
         refresh();
+    };
+
+    const chooseRole = (role) => {
+        const game = gameRef.current;
+        setRole(game, role);
+        const next = { money: game.money, vehicle: game.vehicle.id, courier: game.courier, manual: game.manual, role: game.role };
+        setSave(next);
+        storeSave(next);
+        refresh();
+    };
+    const toggleRadio = () => {
+        if (mutedRef.current) return;
+        setRadio(!radio);
+        soundRef.current?.music(!radio);
     };
 
     const toggleNight = () => {
@@ -301,6 +322,10 @@ export function WheelieExpress() {
     const toggleMute = () => {
         mutedRef.current = !muted;
         setMuted(!muted);
+        if (!muted) {
+            soundRef.current?.music(false);
+            setRadio(false);
+        }
     };
 
     return (
@@ -348,6 +373,7 @@ export function WheelieExpress() {
                     {[
                         [night ? '☀️' : '🌙', night ? 'יום' : 'לילה', toggleNight],
                         [muted ? '🔇' : '🔊', muted ? 'להפעיל קול' : 'להשתיק', toggleMute],
+                        [radio ? '🎶' : '📻', 'רדיו', toggleRadio],
                         ['📯', 'צופר', () => !mutedRef.current && soundRef.current?.horn()]
                     ].map(([icon, name, press]) => (
                         <button
@@ -571,6 +597,21 @@ export function WheelieExpress() {
                                 <button type="button" disabled={!ready} onClick={gearbox} className="w-full rounded-xl border-2 border-slate-600 p-3 font-bold">
                                     ⚙️ הילוכים: {save?.manual ? 'ידני' : 'אוטומטי'} (לחצו להחלפה)
                                 </button>
+                                <div className="grid grid-cols-3 gap-2" role="group" aria-label="סוג השליח">
+                                    {Object.entries(ROLES).map(([id, role]) => (
+                                        <button
+                                            key={id}
+                                            type="button"
+                                            disabled={!ready}
+                                            aria-pressed={(save?.role || 'all') === id}
+                                            onClick={() => chooseRole(id)}
+                                            className={`rounded-xl border-2 p-2 text-sm font-bold ${(save?.role || 'all') === id ? 'border-orange-400 bg-orange-500/20' : 'border-slate-600'}`}
+                                        >
+                                            <span className="block text-2xl">{role.icon}</span>
+                                            {role.name}
+                                        </button>
+                                    ))}
+                                </div>
                                 {['bike', 'car'].map((type) => (
                                     <div key={type}>
                                         <div className="mb-1 text-right font-bold">{type === 'bike' ? '🏍️ אופנועים' : '🚗 מכוניות'} · חינם</div>

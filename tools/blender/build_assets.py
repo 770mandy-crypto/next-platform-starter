@@ -460,7 +460,7 @@ def moto_wheel(name, y, radius, width, rim, accent):
 def heavy_bike(kind):
     """A big motorcycle: engine block, wide tyres, twin pipes. Same seat and handlebar as the scooter."""
     reset()
-    color = {'cruiser': 0x111827, 'super': 0xdc2626, 'touring': 0x1d4ed8}[kind]
+    color = {'cruiser': 0x111827, 'super': 0xdc2626, 'touring': 0x1d4ed8, 'chopper': 0x7f1d1d, 'adventure': 0x166534, 'cafe': 0xd97706}[kind]
     paint = coat(mat('Paint', color, 0.18, 0.6))
     chrome = mat('Chrome', 0xe2e8f0, 0.1, 1.0)
     metal = mat('Engine', 0x4b5563, 0.35, 0.9)
@@ -469,9 +469,14 @@ def heavy_bike(kind):
     lamp = mat('Lamp', 0xfff3b0, 0.15, 0, 5.0)
     tail = mat('Tail', 0xff1f2f, 0.25, 0, 3.5)
     glass = coat(mat('Glass', 0x1e3a5f, 0.04, 0.7))
-    cruiser, sporty = kind == 'cruiser', kind == 'super'
-    fy, ry = (-1.42 if cruiser else -1.15), 1.12
+    chopper, adventure, cafe = kind == 'chopper', kind == 'adventure', kind == 'cafe'
+    cruiser, sporty = kind == 'cruiser' or chopper, kind == 'super'
+    fy, ry = (-1.75 if chopper else -1.42 if cruiser else -1.15), 1.12
     fr, rr = (0.58, 0.56) if cruiser else (0.55, 0.57)
+    if adventure:
+        fr, rr = 0.66, 0.63
+    if chopper:
+        fr, rr = 0.52, 0.6
     moto_wheel('wheel_front', fy, fr, 0.14 if cruiser else 0.16, chrome, chrome if cruiser else black)
     moto_wheel('wheel_rear', ry, rr, 0.24 if cruiser else 0.21, chrome, chrome if cruiser else black)
 
@@ -540,6 +545,27 @@ def heavy_bike(kind):
             for sx in (-0.17, 0.17):
                 p.append(rod((sx, 0.85, 1.1), (sx, 1.05, 1.68), 0.035, chrome))
             p.append(cube((0.42, 0.1, 0.24), (0, 1.03, 1.62), seat, bevel=0.05))
+    if chopper:  # ape hangers, a sissy bar and flames on the tank
+        flame = mat('Flame', 0xfbbf24, 0.2, 0.6, 0.6)
+        for sx in (-1, 1):
+            p += [rod((sx * 0.42, -0.62, 1.55), (sx * 0.5, -0.5, 2.05), 0.04, chrome),
+                  rod((sx * 0.5, -0.5, 2.05), (sx * 0.72, -0.46, 2.05), 0.055, black),
+                  rod((sx * 0.2, 1.2, 0.9), (sx * 0.06, 1.42, 2.2), 0.04, chrome)]
+            for k in range(3):
+                p.append(ball((0.02, 0.17 - k * 0.035, 0.035), (sx * 0.34, -0.5 + k * 0.17, 1.16 - k * 0.05), flame, seg=10))
+    if adventure:  # a beak, a tall screen, crash bars and aluminium cases
+        alu = mat('Alu', 0xaeb6bf, 0.3, 0.9)
+        p += [loft([(-1.55, 1.2, 1.28, 0.08), (-1.15, 1.14, 1.34, 0.22), (-0.8, 1.05, 1.4, 0.3)], paint, 2, 0.6),
+              loft([(-0.92, 1.5, 1.66, 0.24), (-0.76, 1.62, 2.14, 0.22), (-0.68, 1.9, 2.16, 0.14)], glass, 2, 0.7)]
+        for sx in (-1, 1):
+            p += [cube((0.3, 0.66, 0.5), (sx * 0.52, 1.18, 0.98), alu, bevel=0.05),
+                  rod((sx * 0.45, -0.55, 0.5), (sx * 0.5, -0.45, 1.1), 0.035, black),
+                  rod((sx * 0.5, -0.45, 1.1), (sx * 0.22, -0.55, 1.3), 0.035, black),
+                  rod((sx * 0.45, -0.55, 0.5), (sx * 0.3, -0.2, 0.35), 0.035, black)]
+    if cafe:  # a humped tail, clip-on bars and a round number plate
+        p += [loft([(0.62, 0.96, 1.12, 0.2), (0.95, 1.0, 1.36, 0.2), (1.3, 1.08, 1.34, 0.12), (1.45, 1.14, 1.24, 0.04)], paint, 2, 0.6),
+              ball((0.2, 0.03, 0.2), (0, -1.03, 1.14), mat('Number', 0xf8fafc, 0.4), seg=20),
+              ring(0.21, 0.022, (0, -1.03, 1.38), chrome, 'Y')]
     join(p, 'body')
 
     orange, white = mat('Box', 0xff7a18, 0.45), mat('Stripe', 0xffffff, 0.4)
@@ -802,6 +828,99 @@ def building(i, wall, trim, floors):
     join(p, 'bld%d' % i)
 
 
+def block(i, floors, wall):
+    """The shared start of the newer buildings: helpers to put things on each of the four faces."""
+    random.seed(i)
+    mats = dict(body=mat('wall%d' % i, wall, 0.8), dark=mat('winDark', 0x27405e, 0.08, 0.5),
+                lit=mat('winLit', 0xffd27a, 0.3, 0, 2.2), white=mat('paleTrim', 0xf8fafc, 0.6),
+                metal=mat('roofMetal', 0x9aa5b1, 0.35, 0.8), green=mat('roofGarden', 0x3fbf6a, 0.9))
+    p = []
+
+    def around(size, local, m, bevel=0.0):
+        for face in range(4):
+            turn = Matrix.Rotation(face * math.pi / 2, 3, 'Z')
+            p.append(cube(size, turn @ Vector(local), m, bevel=bevel, rot=(0, 0, face * math.pi / 2)))
+
+    return p, mats, around
+
+
+def extra_buildings():
+    w = 21.0
+    # A glass tower that steps in near the top.
+    p, m, around = block(5, 9, 0x2b6f8f)
+    band = mat('glassBand', 0x9fe3f5, 0.05, 0.7)
+    for half, lo, hi in ((10.5, 0, 22), (8.5, 22, 29), (6.0, 29, 34)):
+        p.append(cube((half * 2, half * 2, hi - lo), (0, 0, (lo + hi) / 2), m['body'], bevel=0.25))
+        z = lo + 4.5
+        while z < hi - 0.6:
+            around((half * 2 - 1.2, 0.12, 1.5), (0, -half - 0.02, z), band if random.random() < 0.75 else m['lit'])
+            z += 2.8
+        around((half * 2 + 0.5, 0.5, 0.45), (0, -half, hi), m['white'], 0.08)
+    around((7.0, 0.3, 3.2), (0, -10.5, 1.7), m['lit'], 0.1)
+    p += [rod((0, 0, 34), (0, 0, 40), 0.22, m['metal'], r2=0.03), ball((0.4, 0.4, 0.4), (0, 0, 40), mat('beaconRed', 0xff3b3b, 0.3, 0, 5.0))]
+    join(p, 'bld5')
+    # Brick flats with balconies and plants.
+    p, m, around = block(6, 5, 0xb4553d)
+    h = 19.0
+    p += [cube((w, w, h), (0, 0, h / 2), m['body'], bevel=0.3), cube((w + 0.8, w + 0.8, 0.6), (0, 0, h), m['white'], bevel=0.15),
+          cube((w - 3, w - 3, 0.3), (0, 0, h + 0.35), m['green'])]
+    for f in range(5):
+        z = 5.4 + f * 2.8
+        for x in (-6.8, 0, 6.8):
+            around((2.6, 0.16, 2.0), (x, -w / 2, z), m['lit'] if random.random() < 0.3 else m['dark'])
+            around((4.2, 1.2, 0.18), (x, -w / 2 - 0.55, z - 1.15), m['white'], 0.04)
+            around((4.2, 0.1, 0.8), (x, -w / 2 - 1.1, z - 0.7), m['metal'])
+            around((0.7, 0.6, 0.55), (x + 1.4, -w / 2 - 0.7, z - 0.8), m['green'], 0.2)
+    around((5.0, 0.3, 2.8), (0, -w / 2, 1.5), m['dark'], 0.1)
+    around((7.0, 1.8, 0.2), (0, -w / 2 - 0.8, 3.2), mat('awnDoor', 0x1f2937, 0.6), 0.05)
+    join(p, 'bld6')
+    # A shopping centre: low, wide, a glass front and a glowing sign.
+    p, m, around = block(7, 2, 0xf1e6d2)
+    p += [cube((w, w, 9.0), (0, 0, 4.5), m['body'], bevel=0.7), cube((w - 5, w - 5, 2.5), (0, 0, 10.2), mat('mallTop', 0x14b8a6, 0.5), bevel=0.5),
+          ball((4.5, 4.5, 2.6), (0, 0, 11.4), mat('dome', 0x7dd3fc, 0.05, 0.6), seg=28)]
+    around((17.0, 0.2, 3.6), (0, -w / 2, 2.0), m['lit'], 0.08)
+    for k in range(9):
+        around((0.2, 0.35, 3.8), (-8.4 + k * 2.1, -w / 2, 2.0), m['metal'])
+    around((12.0, 0.4, 1.9), (0, -w / 2 - 0.1, 6.6), mat('sign', 0xec4899, 0.3, 0, 2.5), 0.3)
+    around((10.0, 0.2, 0.35), (0, -w / 2 - 0.35, 6.6), m['white'], 0.1)
+    around((19.0, 1.5, 0.3), (0, -w / 2 - 0.6, 4.4), mat('mallAwn', 0x0f766e, 0.6), 0.08)
+    join(p, 'bld7')
+    # Old stone house with a tiled roof, arched windows and a chimney.
+    p, m, around = block(8, 3, 0xe8cf9f)
+    tile = mat('roofTile', 0xb0432f, 0.8)
+    h = 11.0
+    p += [cube((w, w, h), (0, 0, h / 2), m['body'], bevel=0.25),
+          rod((0, 0, h), (0, 0, h + 7.5), 14.6, tile, r2=1.2, seg=4), cube((2.0, 2.0, 4.0), (5, 5, h + 4), tile, bevel=0.15),
+          ball((0.7, 0.7, 0.7), (0, 0, h + 7.8), mat('gold', 0xf2c14e, 0.2, 0.9))]
+    for f in range(2):
+        z = 5.3 + f * 3.4
+        for k in range(5):
+            x = -8 + k * 4
+            around((1.8, 0.16, 1.9), (x, -w / 2, z), m['lit'] if random.random() < 0.3 else m['dark'], 0.6)
+            around((0.45, 0.2, 2.0), (x - 1.25, -w / 2 - 0.05, z), mat('shutter', 0x2f6f5f, 0.7), 0.05)
+            around((0.45, 0.2, 2.0), (x + 1.25, -w / 2 - 0.05, z), mat('shutter', 0x2f6f5f, 0.7), 0.05)
+    for x in (-6.5, 0, 6.5):
+        around((3.6, 0.2, 2.9), (x, -w / 2, 1.55), m['dark'], 1.0)
+    around((w + 0.5, 0.5, 0.4), (0, -w / 2, 3.5), m['white'], 0.1)
+    join(p, 'bld8')
+    # Art deco: tall fins and a stepped crown.
+    p, m, around = block(9, 6, 0x5b4b8a)
+    gold = mat('gold', 0xf2c14e, 0.2, 0.9)
+    h = 22.0
+    p += [cube((w, w, h), (0, 0, h / 2), m['body'], bevel=0.2), cube((15, 15, 3.0), (0, 0, h + 1.5), m['body'], bevel=0.3),
+          cube((9, 9, 3.0), (0, 0, h + 4.4), m['body'], bevel=0.3), rod((0, 0, h + 5.9), (0, 0, h + 10), 2.2, gold, r2=0.05, seg=8)]
+    for k in range(6):
+        x = -9.6 + k * 3.84
+        around((0.55, 0.8, h - 3.4), (x, -w / 2 - 0.1, h / 2 + 1.9), gold, 0.1)
+    for f in range(6):
+        for k in range(5):
+            around((2.0, 0.14, 1.9), (-7.7 + k * 3.84, -w / 2, 5.2 + f * 2.8), m['lit'] if random.random() < 0.3 else m['dark'])
+    for x in (-6.0, 0, 6.0):
+        around((4.0, 0.2, 2.8), (x, -w / 2, 1.5), m['lit'] if x == 0 else m['dark'], 0.3)
+    around((w + 0.6, 0.6, 0.5), (0, -w / 2, 3.4), gold, 0.1)
+    join(p, 'bld9')
+
+
 def props():
     bark, iron = mat('bark', 0x7c4a2d, 0.95), mat('iron', 0x334155, 0.4, 0.7)
     leaves = [mat('leaf%d' % i, c, 0.85) for i, c in enumerate((0x22a45d, 0x3fbf6a, 0x178a50))]
@@ -918,7 +1037,7 @@ def build():
     export('bike')
     for kind in CARS:
         car(kind)
-    for kind in ('cruiser', 'super', 'touring'):
+    for kind in ('cruiser', 'super', 'touring', 'chopper', 'adventure', 'cafe'):
         heavy_bike(kind)
     bus()
     shelter()
@@ -927,6 +1046,7 @@ def build():
     for i, look in enumerate(((0xf4a261, 0x8d4a2b, 5), (0x5fb8c4, 0xf1faee, 3), (0xe76f8a, 0x5c2a4a, 4),
                               (0x8b7fe0, 0xf5e6ff, 6), (0xf2d06b, 0x9a5b13, 3))):
         building(i, *look)
+    extra_buildings()
     props()
     hub()
     export('city')
