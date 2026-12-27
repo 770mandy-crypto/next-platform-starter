@@ -524,7 +524,10 @@ export async function createScene(canvas) {
     };
 
     // --- Doors in the street
-    for (const place of PLACES) {
+    // Only the doors near the player are drawn; there is one on every block.
+    const doors = PLACES.map((place) => ({ place, group: null }));
+    const addDoor = (place) => {
+        const group = new THREE.Group();
         const door = shadows(models.interior.scene.getObjectByName('door').clone(true));
         const out = { x: Math.sin(place.facing), z: Math.cos(place.facing) };
         door.position.set(place.door.x - out.x * 0.55, 0.2, place.door.z - out.z * 0.55);
@@ -532,8 +535,17 @@ export async function createScene(canvas) {
         const icon = { office: '🏢', restaurant: '🍴', home: '🏠', shop: '🛒', police: '🚓' }[place.kind];
         const sign = label(`${icon} ${place.name}`, { size: 0.55 });
         sign.position.set(place.door.x, 5.1, place.door.z);
-        scene.add(door, sign);
-    }
+        group.add(door, sign);
+        scene.add(group);
+        return group;
+    };
+    const showDoors = (p) => {
+        for (const d of doors) {
+            const near = Math.hypot(d.place.door.x - p.x, d.place.door.z - p.z) < 70;
+            if (near && !d.group) d.group = addDoor(d.place);
+            if (d.group) d.group.visible = near;
+        }
+    };
 
     // --- Rooms, built the first time someone walks in. They sit far outside the city.
     const ROOM_X = -700;
@@ -658,6 +670,7 @@ export async function createScene(canvas) {
             const target = goal.target;
             const m = game.mission;
             const riding = p.mode === 'bike';
+            showDoors(p);
 
             // Indoors only the room and the courier are drawn.
             rooms.forEach((r) => (r.group.visible = false));

@@ -1,9 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { action, arrivalIn, atHub, atShop, cancelPack, chooseOrder, COUNTER, gearLimit, JOBS, pack, seal, LINES, newGame, objective, setCourier, step, STOPS, useVehicle, VEHICLES, WHEELIE_FLIP } from 'lib/delivery/engine';
+import { action, arrivalIn, atHub, atShop, cancelPack, chooseOrder, COUNTER, gearLimit, JOBS, leaveKitchen, pack, seal, serve, LINES, newGame, objective, setCourier, step, STOPS, useVehicle, VEHICLES, WHEELIE_FLIP } from 'lib/delivery/engine';
 import { createScene, drawMap } from './scene';
 import { createSound } from './sound';
+import { kitchenChoose, kitchenNext, kitchenOven, kitchenTap } from 'lib/delivery/kitchen';
+import Kitchen from './kitchen';
 
 const SAVE_KEY = 'wheelie-express-save';
 const KEYS = {
@@ -69,6 +71,8 @@ function snapshot(game) {
         inside: !!game.inside,
         packing: game.packing && { ...game.packing, packed: [...game.packing.packed] },
         arrest: Math.ceil(game.arrest),
+        // A copy, so React sees every change the kitchen makes.
+        kitchen: game.kitchen && { ...game.kitchen, made: { ...game.kitchen.made } },
         hint: goal.hint,
         offers:
             game.courier && !o.carrying && !game.mission
@@ -384,6 +388,28 @@ export function WheelieExpress() {
                         </button>
                     )}
                 </div>
+                {hud?.kitchen && (
+                    <Kitchen
+                        k={hud.kitchen}
+                        {...Object.fromEntries(
+                            Object.entries({
+                                onTap: (game) => kitchenTap(game.kitchen),
+                                onChoose: (game, id) => kitchenChoose(game.kitchen, id),
+                                onOven: (game) => kitchenOven(game.kitchen),
+                                onNext: (game) => kitchenNext(game.kitchen),
+                                onServe: serve,
+                                onLeave: leaveKitchen
+                            }).map(([name, run]) => [
+                                name,
+                                (id) => {
+                                    const game = gameRef.current;
+                                    if (game.kitchen) run(game, id);
+                                    refresh();
+                                }
+                            ])
+                        )}
+                    />
+                )}
                 {hud?.packing && (
                     <div className="pointer-events-auto absolute inset-x-3 top-[18%] z-20 mx-auto max-w-sm space-y-3 rounded-2xl border-2 border-orange-400 bg-slate-900/95 p-4 text-center">
                         <div className="text-lg font-bold">📦 אורזים את ההזמנה</div>
@@ -529,7 +555,7 @@ export function WheelieExpress() {
                             <>
                                 <p className="text-sm text-slate-300">
                                     עולם פתוח: אופנועים כבדים ומכוניות, הכול בחינם. רוצים משלוחים? הפכו למשלוחנים. יש גם מונית, מרוץ,
-                                    כלב אבוד, שריפות, מרדפים, עיתונים ועוד. נכנסים לבניינים ברגל, גוררים את המסך כדי להסתכל מסביב. E פעולה, X/Z
+                                    כלב אבוד, שריפות, מרדפים, עיתונים ועוד. במסעדות מכינים פיצה, המבורגר, סושי וגלידה לפי ההזמנה. נכנסים לבניינים ברגל, גוררים את המסך כדי להסתכל מסביב. E פעולה, X/Z
                                     הילוכים, H צופר.
                                 </p>
                                 <div className="text-xl font-bold">₪{save?.money ?? 0}</div>
