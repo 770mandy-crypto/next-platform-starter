@@ -216,6 +216,8 @@ def clips():
         (8, pose(out=(155, 155), thigh=(-10, -35), shin=(20, 70), up=0.6, head=(-15, 0, 0), spine=(-10, 0, 0))),
         (16, pose(out=(120, 165), thigh=(-35, -10), shin=(70, 20), up=0.35, spine=(0, 0, 20))),
         (24, pose(thigh=(-45, -45), shin=(80, 80), arms=(30, 30), up=-0.25, spine=(20, 0, 0)))]
+    c['idle'] = [(f, pose(arms=(3 * s, -3 * s), head=(0, 0, 8 * s), spine=(1.5 * s, 0, 0)))
+                 for f, s in ((0, -1), (30, 1), (60, -1))]
     c['point'] = [(f, pose(arms=(-95 + 6 * s, 0), fore=(-6 * s, -100), out=(5, 40), head=(5, 0, 12 * s),
                            spine=(8, 0, 4 * s)))
                   for f, s in ((0, -1), (7, 1), (14, -1))]
@@ -304,43 +306,227 @@ def bike():
     join(b, 'box', (0, 1.03, 1.25))
 
 
+def loft(stations, m, sub=2, squash=0.45):
+    """A smooth body from cross-sections: (y, bottom, top, half_width), front to back."""
+    n = 16
+    verts, faces = [], []
+    for y, lo, hi, hw in stations:
+        mid, hh = (lo + hi) / 2, (hi - lo) / 2
+        for k in range(n):
+            a = k * math.tau / n
+            cx, sz = math.cos(a), math.sin(a)
+            verts.append((hw * math.copysign(abs(cx) ** squash, cx), y, mid + hh * math.copysign(abs(sz) ** squash, sz)))
+    for r in range(len(stations) - 1):
+        for k in range(n):
+            i, j = r * n + k, r * n + (k + 1) % n
+            faces.append((i, i + n, j + n, j))
+    faces.append(tuple(range(n)))
+    faces.append(tuple(reversed(range((len(stations) - 1) * n, len(stations) * n))))
+    mesh = bpy.data.meshes.new('loft')
+    mesh.from_pydata(verts, [], faces)
+    mesh.update()
+    o = bpy.data.objects.new('loft', mesh)
+    bpy.context.collection.objects.link(o)
+    bpy.ops.object.select_all(action='DESELECT')
+    o.select_set(True)
+    bpy.context.view_layer.objects.active = o
+    if sub:
+        mod = o.modifiers.new('smooth', 'SUBSURF')
+        mod.levels = mod.render_levels = sub
+        bpy.ops.object.convert(target='MESH')
+    mesh = o.data
+    mesh.materials.clear()
+    mesh.materials.append(m)
+    mesh.polygons.foreach_set('use_smooth', [True] * len(mesh.polygons))
+    return o
+
+
+def coat(m):
+    m.node_tree.nodes['Principled BSDF'].inputs['Coat Weight'].default_value = 1.0
+    return m
+
+
+def wheels(x, front, rear, radius, rim):
+    black = mat('Tyre', 0x0c0c10, 0.85)
+    dark = mat('Well', 0x08080a, 0.9)
+    for tag, sx, y in (('fl', 1, front), ('fr', -1, front), ('rl', 1, rear), ('rr', -1, rear)):
+        cx = x * sx
+        p = [ring(radius - 0.14, 0.14, (cx, y, radius), black),
+             rod((cx - 0.1, y, radius), (cx + 0.1, y, radius), radius - 0.2, dark, seg=24),
+             ring(radius - 0.24, 0.035, (cx + 0.11 * sx, y, radius), rim),
+             rod((cx, y, radius), (cx + 0.16 * sx, y, radius), 0.09, rim)]
+        for i in range(7):
+            a = i * math.tau / 7
+            p.append(rod((cx + 0.11 * sx, y, radius),
+                         (cx + 0.11 * sx, y + (radius - 0.23) * math.sin(a), radius + (radius - 0.23) * math.cos(a)),
+                         0.028, rim, seg=8))
+        join(p, 'wheel_' + tag, (cx, y, radius))
+
+
+# Per model: body sections, roof sections, wheel track/axles/radius and paint.
+CARS = {
+    'sedan': dict(
+        color=0x2563eb, wheel=(0.98, -1.3, 1.3, 0.46),
+        body=[(-2.15, .42, .74, .62), (-1.98, .34, .92, .9), (-1.2, .3, 1.04, 1.02), (-0.5, .3, 1.12, 1.02),
+              (0.9, .3, 1.14, 1.03), (1.75, .34, 1.14, .98), (2.1, .45, 1.02, .78)],
+        cabin=[(-0.8, 1.0, 1.12, .8), (-0.2, 1.0, 1.66, .8), (0.35, 1.0, 1.76, .8), (0.9, 1.0, 1.68, .8),
+               (1.55, 1.0, 1.16, .76)]),
+    'hatch': dict(
+        color=0x10b981, wheel=(0.92, -1.1, 1.1, 0.43),
+        body=[(-1.78, .42, .78, .62), (-1.6, .34, .96, .88), (-0.9, .3, 1.08, .97), (0.4, .3, 1.16, .98),
+              (1.4, .32, 1.18, .95), (1.72, .45, 1.1, .76)],
+        cabin=[(-0.8, 1.02, 1.16, .78), (-0.3, 1.02, 1.78, .79), (0.4, 1.02, 1.9, .8), (1.25, 1.02, 1.84, .8),
+               (1.62, 1.02, 1.3, .74)]),
+    'suv': dict(
+        color=0x475569, wheel=(1.02, -1.35, 1.35, 0.56),
+        body=[(-2.15, .6, 1.08, .75), (-1.98, .5, 1.3, .98), (-1.1, .46, 1.4, 1.06), (1.0, .46, 1.42, 1.06),
+              (1.95, .5, 1.4, 1.02), (2.15, .65, 1.3, .84)],
+        cabin=[(-0.9, 1.3, 1.45, .9), (-0.45, 1.3, 2.18, .9), (0.3, 1.3, 2.28, .92), (1.6, 1.3, 2.24, .92),
+               (2.0, 1.3, 1.7, .86)]),
+    'sport': dict(
+        color=0x7c3aed, wheel=(1.02, -1.4, 1.35, 0.47),
+        body=[(-2.3, .36, .56, .6), (-2.05, .27, .72, .95), (-1.35, .26, .92, 1.08), (-0.5, .26, .9, 1.0),
+              (0.7, .26, 1.02, 1.05), (1.4, .28, 1.12, 1.12), (2.0, .36, 1.04, .98), (2.18, .5, .92, .74)],
+        cabin=[(-0.65, .82, .94, .7), (0.05, .82, 1.4, .72), (0.55, .82, 1.48, .72), (1.1, .82, 1.34, .7),
+               (1.75, .82, 1.08, .62)]),
+    'super': dict(
+        color=0xf97316, wheel=(1.08, -1.45, 1.4, 0.48),
+        body=[(-2.4, .28, .4, .55), (-2.1, .2, .56, 1.0), (-1.45, .2, .86, 1.16), (-0.8, .2, .7, .98),
+              (0.3, .2, .82, .96), (1.2, .22, 1.08, 1.18), (1.95, .3, 1.04, 1.1), (2.2, .45, .94, .84)],
+        cabin=[(-1.0, .64, .76, .64), (-0.25, .66, 1.2, .7), (0.35, .7, 1.3, .68), (1.0, .75, 1.14, .56),
+               (1.9, .8, 1.0, .46)]),
+}
+CARS['police'] = dict(CARS['sedan'], color=0xf1f5f9)
+CARS['taxi'] = dict(CARS['sedan'], color=0xfacc15)
+CARS['van'] = dict(
+    color=0x22c55e, wheel=(0.98, -1.35, 1.35, 0.47),
+    body=[(-2.15, .45, .9, .75), (-1.95, .34, 1.15, .98), (-1.0, .32, 1.25, 1.04), (1.9, .32, 1.28, 1.04),
+          (2.15, .5, 1.2, .86)],
+    cabin=[(-1.5, 1.12, 1.3, .9), (-0.85, 1.12, 2.15, .94), (0.2, 1.12, 2.35, .97), (1.85, 1.12, 2.32, .97),
+           (2.08, 1.12, 1.6, .9)])
+
+
 def car(kind):
     reset()
-    color = {'police': 0xf8fafc, 'sedan': 0x3b82f6, 'van': 0x22c55e, 'taxi': 0xfacc15}[kind]
-    paint = mat('Paint', color, 0.2, 0.3)
-    glass = mat('Glass', 0x1e3a5f, 0.05, 0.6)
-    black = mat('Tyre', 0x101014, 0.85)
-    chrome = mat('Chrome', 0xd8dee9, 0.2, 1.0)
-    lamp = mat('Lamp', 0xfff3b0, 0.2, 0, 3.0)
-    tail = mat('Tail', 0xff2a2a, 0.3, 0, 2.5)
-    p = [cube((2.0, 3.7, 0.66), (0, 0, 0.78), paint, bevel=0.3)]
-    if kind == 'van':
-        p += [cube((1.9, 2.7, 1.15), (0, 0.4, 1.6), paint, bevel=0.28),
-              cube((1.7, 0.1, 0.55), (0, -0.96, 1.75), glass, bevel=0.04),
-              cube((1.94, 0.85, 0.5), (0, -0.4, 1.75), glass, bevel=0.05)]
-    else:
-        p += [cube((1.74, 1.95, 0.72), (0, 0.2, 1.4), glass, bevel=0.32),
-              cube((1.6, 1.25, 0.14), (0, 0.28, 1.76), paint, bevel=0.07),
-              cube((1.8, 0.12, 0.62), (0, 0.22, 1.38), paint, bevel=0.04)]
-    for x in (-0.98, 0.98):
-        for y in (-1.18, 1.18):
-            p += [ring(0.3, 0.14, (x, y, 0.45), black), rod((x * 0.9, y, 0.45), (x * 1.1, y, 0.45), 0.2, chrome)]
-    for x in (-0.65, 0.65):
-        p += [ball((0.2, 0.06, 0.13), (x, -1.83, 0.84), lamp), cube((0.34, 0.06, 0.14), (x, 1.84, 0.86), tail, bevel=0.03)]
-    p += [cube((1.9, 0.16, 0.16), (0, -1.86, 0.55), chrome, bevel=0.06),
-          cube((1.9, 0.16, 0.16), (0, 1.86, 0.55), chrome, bevel=0.06)]
+    c = CARS[kind]
+    paint = coat(mat('Paint', c['color'], 0.22, 0.55))
+    glass = coat(mat('Glass', 0x0b1b33, 0.04, 0.85))
+    chrome = mat('Chrome', 0xe2e8f0, 0.12, 1.0)
+    trim = mat('Trim', 0x15161c, 0.55, 0.2)
+    lamp = mat('Lamp', 0xfff3b0, 0.15, 0, 5.0)
+    tail = mat('Tail', 0xff1f2f, 0.25, 0, 3.5)
+    body, cabin = c['body'], c['cabin']
+    track, front, rear, radius = c['wheel']
+    p = [loft(body, paint), loft(cabin, glass)]
+    # A painted roof skin over the glass, and pillars.
+    roof = [s for s in cabin if s[2] > max(t[2] for t in cabin) - 0.14]
+    p.append(loft([(y, hi - 0.13, hi + 0.015, hw * 0.93) for y, lo, hi, hw in roof], paint, 1))
+    mid = cabin[len(cabin) // 2]
+    for sx in (-1, 1):
+        p.append(cube((0.05, 0.12, mid[2] - mid[1]), (sx * mid[3] * 0.985, mid[0], (mid[1] + mid[2]) / 2), trim))
+        p.append(ball((0.14, 0.1, 0.08), (sx * (cabin[0][3] + 0.2), cabin[0][0] + 0.35, cabin[0][1] + 0.16), paint, seg=12))
+        for y in (front, rear):  # wheel arches
+            for k in range(9):
+                a = -math.pi / 2 + k * math.pi / 8
+                b = a + math.pi / 8
+                p.append(rod((sx * track, y + (radius + 0.07) * math.sin(a), radius + (radius + 0.07) * math.cos(a)),
+                             (sx * track, y + (radius + 0.07) * math.sin(b), radius + (radius + 0.07) * math.cos(b)),
+                             0.06, trim, seg=8))
+    nose, stern = body[0], body[-1]
+    for sx in (-1, 1):
+        p += [ball((0.2, 0.09, 0.08), (sx * nose[3] * 0.82, nose[0] + 0.07, nose[2] - 0.08), lamp, seg=14),
+              cube((0.4, 0.07, 0.1), (sx * stern[3] * 0.66, stern[0] + 0.02, stern[2] - 0.14), tail, bevel=0.03),
+              rod((sx * 0.5, stern[0] - 0.1, stern[1] + 0.06), (sx * 0.5, stern[0] + 0.1, stern[1] + 0.06), 0.09, chrome),
+              cube((0.07, (rear - front) - 2 * radius - 0.1, 0.16), (sx * (track - 0.03), (front + rear) / 2, body[2][1] + 0.08), trim, bevel=0.03)]
+    p += [cube((nose[3] * 1.3, 0.1, 0.2), (0, nose[0] + 0.02, nose[1] + 0.1), trim, bevel=0.04),
+          cube((nose[3] * 0.9, 0.04, 0.035), (0, nose[0] - 0.04, nose[1] + 0.1), chrome)]
+    if kind in ('sport', 'super'):
+        y, z = stern[0] - 0.22, stern[2] + (0.34 if kind == 'super' else 0.2)
+        p.append(cube((1.9, 0.34, 0.06), (0, y, z), paint if kind == 'sport' else trim, bevel=0.025))
+        for sx in (-0.6, 0.6):
+            p.append(cube((0.07, 0.16, z - stern[2] + 0.1), (sx, y, (z + stern[2] - 0.1) / 2), trim))
+    top = max(s[2] for s in cabin)
+    if kind == 'suv':
+        for sx in (-0.7, 0.7):
+            p.append(rod((sx, -0.2, top + 0.1), (sx, 1.55, top + 0.1), 0.045, chrome))
     if kind == 'police':
-        blue = mat('Stripe', 0x1d4ed8, 0.3, 0.2)
-        for x in (-1.005, 1.005):
-            p.append(cube((0.02, 2.6, 0.2), (x, 0, 0.86), blue))
-        p.append(cube((1.3, 0.34, 0.08), (0, 0.2, 1.87), black, bevel=0.02))
+        blue = mat('Stripe', 0x1d4ed8, 0.3, 0.3)
+        for sx in (-1, 1):
+            p.append(cube((0.05, 2.3, 0.2), (sx * 1.035, 0.1, 0.78), blue, bevel=0.02))
+        p.append(cube((1.3, 0.34, 0.08), (0, 0.35, top + 0.04), trim, bevel=0.02))
     if kind == 'taxi':
-        p.append(cube((0.6, 0.3, 0.24), (0, 0.2, 1.96), mat('Sign', 0xfff7ae, 0.3, 0, 2.0), bevel=0.06))
+        p.append(cube((0.6, 0.3, 0.24), (0, 0.35, top + 0.13), mat('Sign', 0xfff7ae, 0.3, 0, 2.0), bevel=0.06))
     join(p, 'body')
+    wheels(track, front, rear, radius, chrome)
     if kind == 'police':
-        for name, x, c in (('light_red', -0.36, 0xff1f1f), ('light_blue', 0.36, 0x1f5bff)):
-            join([cube((0.55, 0.3, 0.22), (x, 0.2, 2.0), mat(name, c, 0.2, 0, 6.0), bevel=0.09)], name, (x, 0.2, 2.0))
+        for name, x, col in (('light_red', -0.36, 0xff1f1f), ('light_blue', 0.36, 0x1f5bff)):
+            join([cube((0.55, 0.3, 0.2), (x, 0.35, top + 0.16), mat(name, col, 0.2, 0, 6.0), bevel=0.08)], name,
+                 (x, 0.35, top + 0.16))
     export('car_' + kind)
+
+
+def bus():
+    reset()
+    paint = coat(mat('Paint', 0xef4444, 0.3, 0.35))
+    white = coat(mat('White', 0xf8fafc, 0.3, 0.2))
+    glass = coat(mat('Glass', 0x0b1b33, 0.04, 0.85))
+    chrome = mat('Chrome', 0xe2e8f0, 0.15, 1.0)
+    trim = mat('Trim', 0x15161c, 0.6)
+    p = [cube((2.7, 9.6, 1.5), (0, 0, 1.35), paint, bevel=0.3),
+         cube((2.66, 9.5, 1.3), (0, 0, 2.6), glass, bevel=0.22),
+         cube((2.74, 9.6, 0.42), (0, 0, 3.4), white, bevel=0.18),
+         cube((1.8, 3.0, 0.3), (0, 1.5, 3.72), white, bevel=0.12),
+         cube((1.7, 0.1, 0.34), (0, -4.81, 3.34), mat('Sign', 0xffd166, 0.3, 0, 3.0), bevel=0.04),
+         cube((2.5, 0.16, 0.22), (0, -4.85, 0.75), chrome, bevel=0.07),
+         cube((2.5, 0.16, 0.22), (0, 4.85, 0.75), chrome, bevel=0.07)]
+    for y in (-4.7, -2.9, -1.1, 0.7, 2.5, 4.7):
+        for sx in (-1.34, 1.34):
+            p.append(cube((0.07, 0.16, 1.2), (sx, y, 2.6), paint))
+    for y in (-3.7, 0.0):  # doors, on the side facing the pavement
+        p += [cube((0.06, 1.2, 2.3), (-1.36, y, 1.75), trim, bevel=0.03),
+              cube((0.04, 0.48, 1.8), (-1.4, y - 0.29, 1.85), glass),
+              cube((0.04, 0.48, 1.8), (-1.4, y + 0.29, 1.85), glass)]
+    for sx in (-0.9, 0.9):
+        p += [ball((0.2, 0.07, 0.12), (sx, -4.82, 1.1), mat('Lamp', 0xfff3b0, 0.15, 0, 5.0)),
+              cube((0.3, 0.06, 0.3), (sx, 4.82, 1.3), mat('Tail', 0xff1f2f, 0.25, 0, 3.5), bevel=0.04)]
+    join(p, 'body')
+    wheels(1.26, -3.0, 3.0, 0.62, chrome)
+    export('bus')
+
+
+def shelter():
+    reset()
+    iron = mat('iron', 0x334155, 0.35, 0.8)
+    glass = mat('shelterGlass', 0x7dd3fc, 0.05, 0.3)
+    wood = mat('wood', 0xb7793f, 0.7)
+    p = [cube((4.2, 1.7, 0.16), (0, 0.35, 2.85), mat('shelterRoof', 0x14b8a6, 0.3, 0.3), bevel=0.07),
+         cube((3.8, 0.06, 1.7), (0, 1.0, 1.65), glass),
+         cube((3.0, 0.45, 0.1), (0, 0.65, 0.6), wood, bevel=0.03)]
+    for x in (-1.9, 1.9):
+        p += [rod((x, 1.0, 0), (x, 1.0, 2.8), 0.07, iron), rod((x, -0.3, 0), (x, -0.3, 2.8), 0.07, iron)]
+    for x in (-1.2, 1.2):
+        p.append(cube((0.1, 0.4, 0.6), (x, 0.65, 0.3), iron))
+    yellow = mat('stopSign', 0xfbbf24, 0.3, 0, 1.5)
+    p += [rod((2.6, -0.2, 0), (2.6, -0.2, 3.1), 0.06, iron), rod((2.6, -0.26, 3.35), (2.6, -0.14, 3.35), 0.48, yellow, seg=28),
+          cube((0.46, 0.03, 0.3), (2.6, -0.27, 3.38), iron, bevel=0.06),
+          ball((0.07, 0.03, 0.07), (2.47, -0.27, 3.19), iron, seg=8), ball((0.07, 0.03, 0.07), (2.73, -0.27, 3.19), iron, seg=8)]
+    join(p, 'shelter')
+    export('busstop')
+
+
+def dog():
+    reset()
+    fur, dark = mat('fur', 0xc8893f, 0.9), mat('furDark', 0x5b371c, 0.9)
+    p = [ball((0.32, 0.55, 0.3), (0, 0.1, 0.55), fur), ball((0.28, 0.27, 0.27), (0, -0.45, 0.92), fur),
+         ball((0.15, 0.2, 0.12), (0, -0.7, 0.85), fur), ball((0.06, 0.05, 0.05), (0, -0.89, 0.89), dark),
+         rod((0, 0.6, 0.65), (0, 0.95, 1.05), 0.08, dark, r2=0.03),
+         ring(0.2, 0.04, (0, -0.34, 0.72), mat('collar', 0xef4444, 0.4), 'Y')]
+    for x in (-0.18, 0.18):
+        p += [ball((0.09, 0.07, 0.2), (x * 1.35, -0.4, 1.02), dark), ball((0.045, 0.03, 0.05), (x * 0.65, -0.69, 0.99), dark)]
+        for y in (-0.22, 0.42):
+            p.append(rod((x, y, 0.5), (x, y, 0.06), 0.085, fur, r2=0.07))
+    join(p, 'dog')
+    export('dog')
 
 
 # ---------------------------------------------------------------- city
@@ -407,25 +593,32 @@ def props():
     for x in (-0.9, 0.9):
         b.append(cube((0.12, 0.55, 0.55), (x, 0, 0.28), iron, bevel=0.02))
     join(b, 'bench')
+    stone, water = mat('stone', 0xd6d3d1, 0.8), mat('water', 0x38bdf8, 0.05, 0.4, 0.6)
+    join([rod((0, 0, 0), (0, 0, 0.7), 3.2, stone, seg=32), rod((0, 0, 0.6), (0, 0, 0.74), 2.9, water, seg=32),
+          rod((0, 0, 0.7), (0, 0, 2.0), 0.4, stone), rod((0, 0, 1.9), (0, 0, 2.15), 1.3, stone, seg=28),
+          rod((0, 0, 2.1), (0, 0, 3.2), 0.16, water, r2=0.03), ball((0.3, 0.3, 0.3), (0, 0, 3.2), water)], 'fountain')
 
 
 def build():
     os.makedirs(OUT, exist_ok=True)
     reset()
-    character(['ride', 'wheelie', 'superman', 'flail', 'victory'],
+    character(['ride', 'wheelie', 'superman', 'flail', 'victory', 'walk', 'idle'],
               shirt=0xff7a18, pants=0x26304a, skin=0xf2b48c, hat=0x12b5cb, hat_kind='helmet')
     export('courier', True)
     reset()
     character(['point', 'walk'], shirt=0x1d4ed8, pants=0x111c3a, skin=0xd99b72, hat=0x14213d, hat_kind='police')
     export('cop', True)
     reset()
-    character(['walk', 'wave', 'cheer'], shirt=0xa855f7, pants=0x2563eb, skin=0xc98a5e, hat=0x3b2314, hat_kind='hair')
+    character(['walk', 'wave', 'cheer', 'idle'], shirt=0xa855f7, pants=0x2563eb, skin=0xc98a5e, hat=0x3b2314, hat_kind='hair')
     export('person', True)
     reset()
     bike()
     export('bike')
-    for kind in ('police', 'sedan', 'van', 'taxi'):
+    for kind in CARS:
         car(kind)
+    bus()
+    shelter()
+    dog()
     reset()
     for i, look in enumerate(((0xf4a261, 0x8d4a2b, 5), (0x5fb8c4, 0xf1faee, 3), (0xe76f8a, 0x5c2a4a, 4),
                               (0x8b7fe0, 0xf5e6ff, 6), (0xf2d06b, 0x9a5b13, 3))):

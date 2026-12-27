@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BIKES, newGame, step, WHEELIE_FLIP } from 'lib/delivery/engine';
+import { action, arrivalIn, atShop, LINES, newGame, objective, step, STOPS, useVehicle, VEHICLES, WHEELIE_FLIP } from 'lib/delivery/engine';
 import { createScene, drawMap } from './scene';
 
 const SAVE_KEY = 'wheelie-express-save';
@@ -19,9 +19,11 @@ const KEYS = {
 
 // The save lives in this browser only; the game still runs if storage is blocked.
 function loadSave() {
-    const fresh = { money: 0, bike: 'scooter', owned: ['scooter'] };
+    const fresh = { money: 0, vehicle: 'scooter', owned: ['scooter'] };
     try {
-        return { ...fresh, ...JSON.parse(localStorage.getItem(SAVE_KEY) || '{}') };
+        const saved = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');
+        // Older saves called the chosen vehicle "bike".
+        return { ...fresh, ...saved, vehicle: saved.vehicle || saved.bike || fresh.vehicle };
     } catch {
         return fresh;
     }
@@ -32,18 +34,40 @@ function storeSave(save) {
     } catch {}
 }
 
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.ceil(s) % 60).padStart(2, '0')}`;
+
+// What a passenger wants to know: when the bus comes, or where it goes next.
+function busInfo(game) {
+    const p = game.player;
+    if (p.mode === 'bus') {
+        const line = LINES.find((l) => l.id === p.line);
+        const bus = game.buses.find((b) => b.line === p.line);
+        if (bus.stop) return `🚌 תחנת ${bus.stop.name}`;
+        const next = [...line.stops].sort((a, b) => arrivalIn(a, game.time) - arrivalIn(b, game.time))[0];
+        return `🚌 התחנה הבאה: ${next.name} (${clock(arrivalIn(next, game.time))})`;
+    }
+    const stop = STOPS.find((s) => Math.hypot(s.shelter.x - p.x, s.shelter.z - p.z) < 14);
+    if (!stop) return null;
+    const wait = arrivalIn(stop, game.time);
+    return `🚏 ${stop.name} · קו ${stop.line} ${wait === 0 ? 'בתחנה עכשיו!' : `מגיע בעוד ${clock(wait)}`}`;
+}
+
 function snapshot(game) {
-    const o = game.order;
-    const target = o.carrying ? o.drop : o.pickup;
+    const goal = objective(game);
     return {
         money: game.money,
         delivered: game.delivered,
+        missions: game.missions,
         wanted: game.wanted,
+        mode: game.player.mode,
         speed: Math.round(Math.abs(game.player.speed) * 3.6),
         wheelie: game.player.wheelie / WHEELIE_FLIP,
-        task: o.carrying ? `מסרו ${o.food} ללקוח` : `אספו ${o.food}`,
-        left: o.carrying ? Math.ceil(o.limit - o.time) : null,
-        distance: Math.round(Math.hypot(target.x - game.player.x, target.z - game.player.z)),
+        task: goal.text,
+        left: goal.left === null ? null : Math.ceil(goal.left),
+        distance: Math.round(Math.hypot(goal.target.x - game.player.x, goal.target.z - game.player.z)),
+        action: action(game)?.label,
+        shop: atShop(game),
+        bus: busInfo(game),
         messages: game.messages.map((m) => ({ ...m }))
     };
 }
@@ -80,6 +104,7 @@ export function WheelieExpress() {
     const gameRef = useRef(null);
     const sceneRef = useRef(null);
     const held = useRef(new Set());
+    const pressed = useRef(false); // the action button, consumed by the next step
     const [save, setSave] = useState(null);
     const [phase, setPhase] = useState('menu'); // menu | playing
     const [hud, setHud] = useState(null);
@@ -119,6 +144,7 @@ export function WheelieExpress() {
         const keys = held.current;
         const down = (e) => {
             if (e.code === 'Escape') setPhase('menu');
+            if ((e.code === 'KeyE' || e.code === 'Enter') && !e.repeat) pressed.current = true;
             if (!KEYS[e.code]) return;
             e.preventDefault();
             keys.add(`key:${e.code}`);
@@ -162,7 +188,9 @@ export function WheelieExpress() {
             const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
             last = now;
             const game = gameRef.current;
-            step(game, { gas: has('gas'), brake: has('brake'), wheelie: has('wheelie'), steer: has('left') - has('right') }, dt);
+            const input = { gas: has('gas'), brake: has('brake'), wheelie: has('wheelie'), steer: has('left') - has('right'), action: pressed.current };
+            pressed.current = false;
+            step(game, input, dt);
             sceneRef.current.draw(game, dt);
             drawMap(mapRef.current, game);
             if (now - shown > 80) {
@@ -183,18 +211,21 @@ export function WheelieExpress() {
         };
     }, [phase, bank]);
 
-    const choose = (bike) => {
-        const owned = save.owned.includes(bike.id);
-        if (!owned && save.money < bike.price) return;
+    const choose = (vehicle) => {
+        const owned = save.owned.includes(vehicle.id);
+        if (!owned && save.money < vehicle.price) return;
         const next = {
-            money: save.money - (owned ? 0 : bike.price),
-            bike: bike.id,
-            owned: owned ? save.owned : [...save.owned, bike.id]
+            money: save.money - (owned ? 0 : vehicle.price),
+            vehicle: vehicle.id,
+            owned: owned ? save.owned : [...save.owned, vehicle.id]
         };
         setSave(next);
         storeSave(next);
-        gameRef.current.bike = bike;
-        gameRef.current.money = next.money;
+        const game = gameRef.current;
+        game.money = next.money;
+        useVehicle(game, vehicle.id);
+        setHud((old) => old && snapshot(game));
+        sceneRef.current?.draw(game, 0.016);
     };
 
     return (
@@ -205,9 +236,12 @@ export function WheelieExpress() {
                 <div className="absolute top-2 right-2 max-w-[55%] space-y-1 rounded-xl bg-black/55 p-3 text-sm">
                     <div className="text-xl font-bold">₪{hud?.money ?? 0}</div>
                     <div>
-                        {hud?.task} · {hud?.distance} מ׳{hud?.left !== null && hud && ` · ${hud.left > 0 ? `${hud.left} שנ׳ לבונוס` : 'בלי בונוס'}`}
+                        {hud?.task} · {hud?.distance} מ׳{hud?.left !== null && hud && ` · ${hud.left > 0 ? `${hud.left} שנ׳` : 'בלי בונוס'}`}
                     </div>
-                    <div>משלוחים: {hud?.delivered ?? 0}</div>
+                    <div>
+                        משלוחים: {hud?.delivered ?? 0} · משימות: {hud?.missions ?? 0}
+                    </div>
+                    {hud?.bus && <div className="text-amber-200">{hud.bus}</div>}
                     {hud?.wanted > 0 && <div className="text-lg">{'🚨'.repeat(hud.wanted)}</div>}
                 </div>
                 <div className="absolute top-2 left-2 flex flex-col items-start gap-2" dir="ltr">
@@ -215,6 +249,25 @@ export function WheelieExpress() {
                     <button type="button" onClick={() => setPhase('menu')} className="pointer-events-auto rounded-lg bg-black/55 px-3 py-2">
                         ⏸ תפריט
                     </button>
+                </div>
+                <div className="absolute bottom-28 left-3 flex flex-col items-start gap-2 sm:inset-x-0 sm:bottom-20 sm:flex-row sm:justify-center">
+                    {hud?.action && (
+                        <button
+                            type="button"
+                            onClick={(e) => {
+                                e.currentTarget.blur();
+                                pressed.current = true;
+                            }}
+                            className="pointer-events-auto rounded-full border-2 border-white/70 bg-sky-600/90 px-5 py-3 font-bold"
+                        >
+                            {hud.action} <span className="text-xs opacity-80 pointer-coarse:hidden">(E)</span>
+                        </button>
+                    )}
+                    {hud?.shop && (
+                        <button type="button" onClick={() => setPhase('menu')} className="pointer-events-auto rounded-full bg-amber-400 px-5 py-3 font-bold text-slate-950">
+                            🏪 לקנות
+                        </button>
+                    )}
                 </div>
                 <div className="absolute inset-x-0 top-[38%] space-y-1 px-4 text-center" aria-live="polite">
                     {hud?.messages.map((m) => (
@@ -231,7 +284,7 @@ export function WheelieExpress() {
                     <div className="flex items-end gap-2">
                         <Pad name="brake" label="🛑" hint="↓ / S" held={held} className="h-16 w-16" />
                         <div className="flex flex-col items-center gap-2">
-                            <Pad name="wheelie" label="🤸" hint="רווח" held={held} className="h-20 w-20 border-amber-300" />
+                            {hud?.mode === 'bike' && <Pad name="wheelie" label="🤸" hint="רווח" held={held} className="h-20 w-20 border-amber-300" />}
                             <Pad name="gas" label="⛽" hint="↑ / W" held={held} className="h-24 w-24 border-emerald-300" />
                         </div>
                     </div>
@@ -257,24 +310,30 @@ export function WheelieExpress() {
                         ) : (
                             <>
                                 <p className="text-sm text-slate-300">
-                                    אספו בעיגול הירוק, מסרו באדום. ווילי מוסיף טיפ, אבל לא ליד שוטרים, ולא גבוה מדי. כדי לברוח מהמשטרה
-                                    התרחקו ממנה כמה שניות.
+                                    עולם פתוח: משלוחים, מונית, מרוץ וכלב אבוד. אפשר לרדת מהרכב (E) ולהסתובב ברחוב, לעלות על אוטובוס
+                                    בתחנה, ולקנות רכבים בחנות שבפארק המרכזי.
                                 </p>
                                 <div className="text-xl font-bold">₪{save?.money ?? 0}</div>
-                                <div className="grid grid-cols-3 gap-2">
-                                    {BIKES.map((bike) => (
-                                        <button
-                                            key={bike.id}
-                                            type="button"
-                                            onClick={() => choose(bike)}
-                                            disabled={!save || (!save.owned.includes(bike.id) && save.money < bike.price)}
-                                            className={`rounded-xl border-2 p-2 disabled:opacity-40 ${save?.bike === bike.id ? 'border-emerald-400' : 'border-slate-600'}`}
-                                        >
-                                            <div className="font-bold">{bike.name}</div>
-                                            <div className="text-xs">{save?.owned.includes(bike.id) ? 'שלך' : `₪${bike.price}`}</div>
-                                        </button>
-                                    ))}
-                                </div>
+                                {['bike', 'car'].map((type) => (
+                                    <div key={type}>
+                                        <div className="mb-1 text-right font-bold">{type === 'bike' ? '🛵 אופנועים' : '🚗 מכוניות'}</div>
+                                        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                                            {VEHICLES.filter((v) => v.type === type).map((v) => (
+                                                <button
+                                                    key={v.id}
+                                                    type="button"
+                                                    onClick={() => choose(v)}
+                                                    disabled={!ready || !save || (!save.owned.includes(v.id) && save.money < v.price)}
+                                                    className={`rounded-xl border-2 p-2 text-sm disabled:opacity-40 ${save?.vehicle === v.id ? 'border-emerald-400' : 'border-slate-600'}`}
+                                                >
+                                                    <span className="mx-auto mb-1 block h-2 w-8 rounded" style={{ background: `#${v.color.toString(16).padStart(6, '0')}` }} />
+                                                    <span className="block font-bold">{v.name}</span>
+                                                    <span className="block text-xs">{save?.owned.includes(v.id) ? 'שלך' : `₪${v.price}`}</span>
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                ))}
                                 <button
                                     type="button"
                                     disabled={!ready}
