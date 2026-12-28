@@ -1,6 +1,6 @@
 export const metadata = {
     title: 'פדלים בניו יורק',
-    description: 'טסים מעל מנהטן, נוחתים על האופניים ורוכבים ברחובות האמיתיים של ניו יורק, ישר בדפדפן.'
+    description: 'אופניים או קורקינט ברחובות האמיתיים של ניו יורק, מוושינגטון סקוור עד טיימס סקוור, ישר בדפדפן.'
 };
 
 export const viewport = { width: 'device-width', initialScale: 1, maximumScale: 1, userScalable: false };

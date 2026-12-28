@@ -7,9 +7,11 @@ import Pbf from 'pbf';
 
 const ORIGIN = { lat: 40.74195, lon: -73.98905 }; // just south of the Flatiron
 const GRID_BEARING = (29 * Math.PI) / 180; // Manhattan's avenues run 29° east of north
-const HALF_W = 620;
-const SOUTH = -760;
-const NORTH = 880;
+// Washington Square in the south to Times Square in the north.
+const WEST = -900;
+const EAST = 620;
+const SOUTH = -1500;
+const NORTH = 1950;
 const Z = 14;
 
 const M_LAT = 111_320;
@@ -20,7 +22,7 @@ function project([lon, lat]) {
     const n = (lat - ORIGIN.lat) * M_LAT;
     return [e * Math.cos(GRID_BEARING) - n * Math.sin(GRID_BEARING), e * Math.sin(GRID_BEARING) + n * Math.cos(GRID_BEARING)];
 }
-const inside = ([x, y], pad = 0) => Math.abs(x) <= HALF_W + pad && y >= SOUTH - pad && y <= NORTH + pad;
+const inside = ([x, y], pad = 0) => x >= WEST - pad && x <= EAST + pad && y >= SOUTH - pad && y <= NORTH + pad;
 const round = (p) => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10];
 
 const tileX = (lon) => Math.floor(((lon + 180) / 360) * 2 ** Z);
@@ -35,10 +37,11 @@ const buildings = [];
 const roads = [];
 const parks = [];
 const names = [];
+const subway = [];
 const seen = new Set();
 
-for (let x = tileX(ORIGIN.lon - 0.016); x <= tileX(ORIGIN.lon + 0.016); x += 1) {
-    for (let y = tileY(ORIGIN.lat + 0.013); y <= tileY(ORIGIN.lat - 0.012); y += 1) {
+for (let x = tileX(ORIGIN.lon - 0.028); x <= tileX(ORIGIN.lon + 0.022); x += 1) {
+    for (let y = tileY(ORIGIN.lat + 0.024); y <= tileY(ORIGIN.lat - 0.02); y += 1) {
         const res = await fetch(template.replace('{z}', Z).replace('{x}', x).replace('{y}', y));
         if (!res.ok) throw new Error(`tile ${x}/${y}: ${res.status}`);
         const tile = new VectorTile(new Pbf(new Uint8Array(await res.arrayBuffer())));
@@ -59,7 +62,9 @@ for (let x = tileX(ORIGIN.lon - 0.016); x <= tileX(ORIGIN.lon + 0.016); x += 1) 
             const key = ring.map((q) => q.join()).sort().join(';');
             if (seen.has(key)) return;
             seen.add(key);
-            buildings.push({ h: Math.round(p.render_height || 10), b: Math.round(p.render_min_height || 0), p: ring.flat() });
+            const item = { h: Math.round(p.render_height || 10), b: Math.round(p.render_min_height || 0), p: ring.flat() };
+            if (p.colour) item.c = p.colour;
+            buildings.push(item);
         });
         each('transportation', (p, part, type) => {
             if (type !== 'LineString' || p.brunnel === 'tunnel') return;
@@ -73,6 +78,11 @@ for (let x = tileX(ORIGIN.lon - 0.016); x <= tileX(ORIGIN.lon + 0.016); x += 1) 
             const line = part.map(project).map(round);
             if (line.some((q) => inside(q))) names.push({ n: p.name, p: line.flat() });
         });
+        each('poi', (p, part, type) => {
+            if (type !== 'Point' || p.subclass !== 'subway_entrance') return;
+            const at = round(project(part));
+            if (inside(at) && !subway.some((q) => q[0] === at[0] && q[1] === at[1])) subway.push(at);
+        });
         const green = (p, part, type) => {
             if (type !== 'Polygon' || !['park', 'grass', 'garden', 'wood'].includes(p.class)) return;
             const ring = part[0].map(project).map(round);
@@ -84,6 +94,6 @@ for (let x = tileX(ORIGIN.lon - 0.016); x <= tileX(ORIGIN.lon + 0.016); x += 1) 
     }
 }
 
-const out = { bounds: [-HALF_W, SOUTH, HALF_W, NORTH], buildings, roads, parks, names };
+const out = { bounds: [WEST, SOUTH, EAST, NORTH], buildings, roads, parks, names, subway };
 writeFileSync(new URL('../public/ride/city.json', import.meta.url), JSON.stringify(out));
-console.log(buildings.length, 'buildings', roads.length, 'roads', parks.length, 'parks');
+console.log(buildings.length, 'buildings', roads.length, 'roads', parks.length, 'parks', subway.length, 'subway entrances');

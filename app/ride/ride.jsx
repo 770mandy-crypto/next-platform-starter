@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Controls, Speedometer, Status, SteerRing, Title, Toolbar, WheelieCounter } from './hud';
 
 const SKY_ORDER = ['day', 'evening', 'night'];
 const SKY_ICON = { day: '☀️', evening: '🌇', night: '🌙' };
@@ -10,9 +11,10 @@ export function Ride() {
     const mapRef = useRef(null);
     const rideRef = useRef(null);
     const audioRef = useRef(null);
-    const input = useRef({ keys: new Set(), stick: null, touchPedal: false, touchBrake: false });
+    const input = useRef({ keys: new Set(), stick: null, touchPedal: false, touchBrake: false, touchWheelie: false });
     const [phase, setPhase] = useState('loading'); // loading | title | flight | riding | error
-    const [hud, setHud] = useState({ kmh: 0, street: '', job: null, left: 0, money: 0, dist: 0 });
+    const [hud, setHud] = useState({ kmh: 0, street: '', job: null, left: 0, money: 0, dist: 0, wheelie: 0 });
+    const [vehicle, setVehicle] = useState('bike');
     const [toast, setToast] = useState(null);
     const [sky, setSky] = useState('day');
     const [music, setMusic] = useState(true);
@@ -40,6 +42,8 @@ export function Ride() {
                 say('ברוכים הבאים לשדרה החמישית. 📦 לשליחות ראשונה.');
             }
             if (e.type === 'bump') audio?.bump();
+            if (e.type === 'wheelie') say(`ווילי של ${e.metres} מטר! +$${e.total}`);
+            if (e.type === 'landmark') say(`📍 ${e.place.title} · ${e.place.name}`);
             if (e.type === 'horn') audio?.horn();
             if (e.type === 'job') say(`${e.job.name}: ״${e.job.line}״ (${e.job.item})`);
             if (e.type === 'delivered') {
@@ -75,7 +79,7 @@ export function Ride() {
                     if (hudTimer <= 0) {
                         hudTimer = 0.1;
                         const { state, bike } = ride;
-                        setHud({ kmh: Math.round(Math.abs(bike.speed) * 3.6), street: ride.street() ?? '', job: state.job, left: Math.ceil(state.jobLeft), money: state.money, dist: state.job ? Math.round(Math.hypot(state.job.x - bike.x, state.job.y - bike.y)) : 0 });
+                        setHud({ kmh: Math.round(Math.abs(bike.speed) * 3.6), street: ride.street() ?? '', job: state.job, left: Math.ceil(state.jobLeft), money: state.money, dist: state.job ? Math.round(Math.hypot(state.job.x - bike.x, state.job.y - bike.y)) : 0, wheelie: Math.round(bike.wheelieRun) });
                         if (mapRef.current) ride.minimap(mapRef.current);
                     }
                 };
@@ -124,6 +128,10 @@ export function Ride() {
     const actions = useRef({});
     actions.current = {
         bell: () => audioRef.current?.bell(),
+        vehicle: (kind = vehicle === 'bike' ? 'scooter' : 'bike') => {
+            rideRef.current?.ride(kind);
+            setVehicle(kind);
+        },
         view: () => rideRef.current?.toggleView(),
         jobs: () => {
             if (phase === 'riding' && !rideRef.current.toggleJobs()) say('מצב רכיבה חופשית');
@@ -147,6 +155,7 @@ export function Ride() {
             if (e.repeat) return;
             if (e.code === 'KeyB' || e.code === 'Space') actions.current.bell();
             if (e.code === 'KeyV') actions.current.view();
+            if (e.code === 'KeyK') actions.current.vehicle();
             if (e.code === 'KeyJ') actions.current.jobs();
             if (e.code === 'KeyN') actions.current.sky();
             if (e.code === 'KeyM') actions.current.music();
@@ -201,59 +210,29 @@ export function Ride() {
             {phase === 'loading' && <Center>בונים את מנהטן…</Center>}
             {phase === 'error' && <Center>לא הצלחנו לטעון את העיר. צריך דפדפן עם WebGL 2, ואז לרענן.</Center>}
 
-            {phase === 'title' && (
-                <div className="absolute inset-0 grid place-items-center bg-gradient-to-t from-slate-950/80 via-slate-950/20 to-transparent p-6 text-center">
-                    <div className="max-w-xl self-end pb-6">
-                        <h1 className="text-5xl font-black drop-shadow-lg sm:text-7xl">פדלים בניו יורק</h1>
-                        <p className="mt-3 text-lg font-bold text-white/90 drop-shadow">טסים מעל מנהטן, נוחתים על האופניים, ורוכבים לאן שרוצים.</p>
-                        <button type="button" onClick={start} className="mt-6 rounded-full bg-amber-400 px-10 py-4 text-xl font-black text-slate-950 shadow-xl active:scale-95">
-                            יוצאים לדרך
-                        </button>
-                        <p className="mt-5 text-sm text-white/80">
-                            {touch ? 'גרירה בצד שמאל לפנייה · כפתורים בצד ימין לדיווש ולבלימה' : 'W/↑ דיווש · S/↓ בלימה · A D לפנייה · Shift ספרינט · רווח/B פעמון · V מצלמה · J שליחויות · N יום/לילה · M מוזיקה'}
-                        </p>
-                        <p className="mt-2 text-xs text-white/60">מפה: © OpenStreetMap contributors · OpenFreeMap</p>
-                    </div>
-                </div>
-            )}
+            {phase === 'title' && <Title vehicle={vehicle} onVehicle={(kind) => actions.current.vehicle(kind)} onStart={start} touch={touch} />}
             {phase === 'flight' && <p className="pointer-events-none absolute inset-x-0 bottom-6 text-center text-sm font-bold drop-shadow">לחיצה לדילוג</p>}
 
             {riding && (
                 <>
-                    <div className="pointer-events-none absolute right-3 top-16 flex max-w-[60%] flex-col items-end gap-2 sm:right-4 sm:top-4">
-                        {hud.street && <span dir="ltr" className="rounded-md bg-emerald-800 px-3 py-1 text-sm font-bold ring-1 ring-white/70">{hud.street}</span>}
-                        <span className="rounded-full bg-black/45 px-3 py-1 text-sm font-bold">${hud.money}</span>
-                        {hud.job && (
-                            <div className="rounded-2xl bg-black/55 px-4 py-2 text-right text-sm">
-                                <p className="font-black text-amber-300">
-                                    {hud.job.item} → {hud.job.name}
-                                </p>
-                                <p className="font-bold">
-                                    {hud.dist} מ׳ · <span className={hud.left < 15 ? 'text-rose-400' : ''}>{hud.left} שנ׳</span>
-                                </p>
-                            </div>
-                        )}
-                    </div>
-                    <div className="absolute left-3 top-3 flex gap-2 sm:left-4 sm:top-4">
-                        <Round label="מצלמה" onClick={() => actions.current.view()}>🎥</Round>
-                        <Round label="שליחויות" onClick={() => actions.current.jobs()}>📦</Round>
-                        <Round label="יום או לילה" onClick={() => actions.current.sky()}>{SKY_ICON[sky]}</Round>
-                        <Round label="מוזיקה" onClick={() => actions.current.music()}>{music ? '🎵' : '🔇'}</Round>
-                        <Round label="פעמון" onClick={() => actions.current.bell()}>🔔</Round>
-                    </div>
+                    <Status hud={hud} />
+                    <Toolbar
+                        items={[
+                            ['פעמון', '🔔', () => actions.current.bell()],
+                            ['להחליף כלי', vehicle === 'bike' ? '🛴' : '🚲', () => actions.current.vehicle()],
+                            ['מצלמה', '🎥', () => actions.current.view()],
+                            ['שליחויות', '📦', () => actions.current.jobs()],
+                            ['יום או לילה', SKY_ICON[sky], () => actions.current.sky()],
+                            ['מוזיקה', music ? '🎵' : '🔇', () => actions.current.music()]
+                        ]}
+                    />
                     <canvas ref={mapRef} width={220} height={220} className={`pointer-events-none absolute left-4 size-28 rounded-full shadow-xl ring-2 ring-white/70 sm:size-40 ${touch ? 'top-16' : 'bottom-4'}`} />
-                    <div className={`pointer-events-none absolute bottom-4 right-6 text-center drop-shadow-lg ${touch ? 'hidden' : ''}`} dir="ltr">
-                        <span className="text-4xl font-black">{hud.kmh}</span> <span className="text-sm font-bold">km/h</span>
-                    </div>
-                    {touch && (
-                        <div className="absolute bottom-6 right-5 flex items-end gap-4">
-                            <button type="button" aria-label="בלימה" className="size-16 rounded-full bg-rose-600/80 text-sm font-black" {...hold('touchBrake')}>בלם</button>
-                            <button type="button" aria-label="דיווש" className="size-24 rounded-full bg-amber-400/90 text-lg font-black text-slate-950" {...hold('touchPedal')}>דווש</button>
-                        </div>
-                    )}
+                    <Speedometer kmh={hud.kmh} touch={touch} />
+                    <WheelieCounter metres={hud.wheelie} />
+                    <Controls touch={touch} hold={hold} wheelie={hud.wheelie} />
                 </>
             )}
-            {stick && <div className="pointer-events-none absolute size-24 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white/40" style={{ left: stick.ox, top: stick.oy }}><div className="absolute top-1/2 size-10 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/70" style={{ left: 48 + Math.max(-48, Math.min(48, stick.x - stick.ox)) }} /></div>}
+            {stick && <SteerRing stick={stick} />}
             {toast && (
                 <p key={toast.id} role="status" className="pointer-events-none absolute left-1/2 top-52 w-max max-w-[90%] -translate-x-1/2 rounded-2xl bg-black/65 px-5 py-2 text-center text-sm font-bold sm:top-6">
                     {toast.text}
@@ -263,20 +242,12 @@ export function Ride() {
     );
 }
 
-function readInput({ keys, stick, touchPedal, touchBrake }) {
+function readInput({ keys, stick, touchPedal, touchBrake, touchWheelie }) {
     const has = (...codes) => codes.some((c) => keys.has(c));
     const turn = stick ? Math.max(-1, Math.min(1, (stick.x - stick.ox) / 55)) : (has('KeyD', 'ArrowRight') ? 1 : 0) - (has('KeyA', 'ArrowLeft') ? 1 : 0);
-    return { pedal: touchPedal || has('KeyW', 'ArrowUp') ? 1 : 0, brake: touchBrake || has('KeyS', 'ArrowDown') ? 1 : 0, sprint: has('ShiftLeft', 'ShiftRight'), turn };
+    return { pedal: touchPedal || touchWheelie || has('KeyW', 'ArrowUp') ? 1 : 0, brake: touchBrake || has('KeyS', 'ArrowDown') ? 1 : 0, sprint: has('ShiftLeft', 'ShiftRight'), wheelie: touchWheelie || has('KeyF'), turn };
 }
 
 function Center({ children }) {
     return <div className="absolute inset-0 grid place-items-center p-6 text-center text-lg font-bold">{children}</div>;
-}
-
-function Round({ label, onClick, children }) {
-    return (
-        <button type="button" aria-label={label} title={label} onClick={(e) => (e.currentTarget.blur(), onClick())} className="grid size-11 place-items-center rounded-full bg-black/45 text-lg">
-            {children}
-        </button>
-    );
 }
