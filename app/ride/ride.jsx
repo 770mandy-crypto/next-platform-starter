@@ -14,7 +14,7 @@ export function Ride() {
     const audioRef = useRef(null);
     const input = useRef({ keys: new Set(), stick: null, touchPedal: false, touchBrake: false, touchWheelie: false });
     const [phase, setPhase] = useState('loading'); // loading | title | flight | riding | error
-    const [hud, setHud] = useState({ kmh: 0, street: '', job: null, left: 0, money: 0, dist: 0, wheelie: 0 });
+    const [hud, setHud] = useState({ kmh: 0, street: '', job: null, left: 0, money: 0, dist: 0, wheelie: 0, tilt: 0, foot: false, away: 0 });
     const [vehicle, setVehicle] = useState('city');
     const [rider, setRider] = useState(CHARACTERS[0].id);
     const [toast, setToast] = useState(null);
@@ -44,6 +44,11 @@ export function Ride() {
                 say('ברוכים הבאים לשדרה החמישית. 📦 לשליחות ראשונה.');
             }
             if (e.type === 'bump') audio?.bump();
+            if (e.type === 'step') audio?.step();
+            if (e.type === 'crash') {
+                audio?.crash();
+                say(e.kind === 'flip' ? 'התהפכת אחורה! 🙃 לשחרר את הווילי לפני הקצה' : 'אאוץ׳! קמים וממשיכים');
+            }
             if (e.type === 'wheelie') say(`ווילי של ${e.metres} מטר! +$${e.total}`);
             if (e.type === 'landmark') say(`📍 ${e.place.title} · ${e.place.name}`);
             if (e.type === 'horn') audio?.horn();
@@ -57,8 +62,9 @@ export function Ride() {
 
         (async () => {
             try {
-                const [{ createRide }, city] = await Promise.all([
+                const [{ createRide }, models, city] = await Promise.all([
                     import('lib/ride/engine'),
+                    import('lib/ride/models').then((m) => m.loadModels()),
                     fetch('/ride/city.json').then((r) => {
                         if (!r.ok) throw new Error(`map ${r.status}`);
                         return r.json();
@@ -66,7 +72,7 @@ export function Ride() {
                 ]);
                 await document.fonts?.ready;
                 if (dead) return;
-                ride = createRide(canvasRef.current, city, { onEvent, lowPower: matchMedia('(pointer: coarse)').matches });
+                ride = createRide(canvasRef.current, city, { onEvent, lowPower: matchMedia('(pointer: coarse)').matches, models });
                 rideRef.current = ride;
                 resize();
                 setPhase('title');
@@ -74,14 +80,15 @@ export function Ride() {
                 let last = performance.now();
                 let hudTimer = 0;
                 const tick = (dt) => {
-                    ride.update(dt, readInput(input.current));
+                    ride.update(dt, readInput(input.current, ride.onFoot));
                     ride.render(dt);
                     audioRef.current?.wind(ride.state.mode === 'riding' ? Math.abs(ride.bike.speed) : 4);
                     hudTimer -= dt;
                     if (hudTimer <= 0) {
                         hudTimer = 0.1;
                         const { state, bike } = ride;
-                        setHud({ kmh: Math.round(Math.abs(bike.speed) * 3.6), street: ride.street() ?? '', job: state.job, left: Math.ceil(state.jobLeft), money: state.money, dist: state.job ? Math.round(Math.hypot(state.job.x - bike.x, state.job.y - bike.y)) : 0, wheelie: Math.round(bike.wheelieRun) });
+                        const at = ride.where();
+                        setHud({ tilt: bike.crash ? 0 : bike.wheelie, foot: ride.onFoot, away: Math.round(Math.hypot(bike.x - at.x, bike.y - at.y)), kmh: Math.round(Math.abs(at.speed) * 3.6), street: ride.street() ?? '', job: state.job, left: Math.ceil(state.jobLeft), money: state.money, dist: state.job ? Math.round(Math.hypot(state.job.x - at.x, state.job.y - at.y)) : 0, wheelie: Math.round(bike.wheelieRun) });
                         if (mapRef.current) ride.minimap(mapRef.current);
                     }
                 };
@@ -139,6 +146,13 @@ export function Ride() {
             setVehicle(kind);
         },
         view: () => rideRef.current?.toggleView(),
+        foot: () => {
+            const done = rideRef.current?.toggleFoot();
+            if (done === 'fast') say('צריך להאט כדי לרדת');
+            if (done === 'far') say('הכלי רחוק. נקודה טורקיז במפה, או ״להביא״');
+            if (done === 'off') say('ברגל! הולכים, רצים וקופצים');
+        },
+        call: () => rideRef.current?.callRide(),
         jobs: () => {
             if (phase === 'riding' && !rideRef.current.toggleJobs()) say('מצב רכיבה חופשית');
         },
@@ -159,8 +173,10 @@ export function Ride() {
             if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
             keys.add(e.code);
             if (e.repeat) return;
-            if (e.code === 'KeyB' || e.code === 'Space') actions.current.bell();
+            if (e.code === 'KeyB' || (e.code === 'Space' && !rideRef.current?.onFoot)) actions.current.bell();
             if (e.code === 'KeyV') actions.current.view();
+            if (e.code === 'KeyE') actions.current.foot();
+            if (e.code === 'KeyR') actions.current.call();
             if (e.code === 'KeyK') actions.current.vehicle();
             if (e.code === 'KeyJ') actions.current.jobs();
             if (e.code === 'KeyN') actions.current.sky();
@@ -234,13 +250,13 @@ export function Ride() {
                     />
                     <canvas ref={mapRef} width={220} height={220} className={`pointer-events-none absolute left-4 size-28 rounded-full shadow-xl ring-2 ring-white/70 sm:size-40 ${touch ? 'top-16' : 'bottom-4'}`} />
                     <Speedometer kmh={hud.kmh} touch={touch} />
-                    <WheelieCounter metres={hud.wheelie} />
-                    <Controls touch={touch} hold={hold} wheelie={hud.wheelie} />
+                    <WheelieCounter metres={hud.wheelie} tilt={hud.tilt} />
+                    <Controls touch={touch} hold={hold} wheelie={hud.wheelie} foot={hud.foot} away={hud.away} onFoot={() => actions.current.foot()} onCall={() => actions.current.call()} />
                 </>
             )}
             {stick && <SteerRing stick={stick} />}
             {toast && (
-                <p key={toast.id} role="status" className="pointer-events-none absolute left-1/2 top-52 w-max max-w-[90%] -translate-x-1/2 rounded-2xl bg-black/65 px-5 py-2 text-center text-sm font-bold sm:top-6">
+                <p key={toast.id} role="status" className="pointer-events-none absolute left-1/2 top-52 w-max max-w-[90%] -translate-x-1/2 rounded-2xl bg-black/65 px-5 py-2 text-center text-sm font-bold sm:top-20">
                     {toast.text}
                 </p>
             )}
@@ -248,10 +264,18 @@ export function Ride() {
     );
 }
 
-function readInput({ keys, stick, touchPedal, touchBrake, touchWheelie }) {
+function readInput({ keys, stick, touchPedal, touchBrake, touchWheelie, touchRun }, foot) {
     const has = (...codes) => codes.some((c) => keys.has(c));
     const turn = stick ? Math.max(-1, Math.min(1, (stick.x - stick.ox) / 55)) : (has('KeyD', 'ArrowRight') ? 1 : 0) - (has('KeyA', 'ArrowLeft') ? 1 : 0);
-    return { pedal: touchPedal || touchWheelie || has('KeyW', 'ArrowUp') ? 1 : 0, brake: touchBrake || has('KeyS', 'ArrowDown') ? 1 : 0, sprint: has('ShiftLeft', 'ShiftRight'), wheelie: touchWheelie || has('KeyF'), turn };
+    // On foot the wheelie button jumps and the brake button runs.
+    return {
+        pedal: touchPedal || touchRun || (touchWheelie && !foot) || has('KeyW', 'ArrowUp') ? 1 : 0,
+        brake: (touchBrake && !foot) || has('KeyS', 'ArrowDown') ? 1 : 0,
+        sprint: touchRun || has('ShiftLeft', 'ShiftRight'),
+        wheelie: touchWheelie || has('KeyF'),
+        jump: foot && (touchWheelie || has('KeyF', 'Space')),
+        turn
+    };
 }
 
 function Center({ children }) {

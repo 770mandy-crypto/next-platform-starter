@@ -1,5 +1,7 @@
 // What is drawn over the city: the title card, the buttons and the readouts.
 
+import { FLIP_ANGLE, WHEELIE_ANGLE } from 'lib/ride/sim';
+
 const glass = 'border border-white/15 bg-slate-950/55 shadow-lg backdrop-blur-md';
 export const VEHICLE_CHOICES = [
     { kind: 'city', icon: '🚲', name: 'עירוני', note: 'סל פרחים, נוח ומהיר' },
@@ -41,7 +43,7 @@ export function Title({ riders, rider, onRider, vehicle, onVehicle, onStart, tou
                     יוצאים לדרך
                 </button>
                 <p className="mt-2 text-[11px] text-white/70 [@media(max-height:760px)]:hidden">
-                    {touch ? 'אגודל שמאל מסובב את הכידון · מימין: דיווש, בלם וווילי' : 'W/↑ דיווש · S/↓ בלימה · A D פנייה · Shift ספרינט · F ווילי · K להחליף כלי · B פעמון · V מצלמה · J שליחויות · N יום/לילה · M מוזיקה'}
+                    {touch ? 'אגודל שמאל מסובב · מימין: דיווש, בלם, ווילי ולרדת להליכה' : 'W/↑ דיווש · S/↓ בלימה · A D פנייה · Shift ספרינט · F ווילי · E לרדת/לעלות · K להחליף כלי · B פעמון · V מצלמה · J שליחויות · N יום/לילה · M מוזיקה'}
                 </p>
                 <p className="text-[10px] text-white/50">מפה: © OpenStreetMap contributors · OpenFreeMap</p>
             </div>
@@ -101,34 +103,61 @@ export function Speedometer({ kmh, touch }) {
     );
 }
 
-// Pedal, brake and wheelie. On a computer only the wheelie button is shown.
-export function Controls({ touch, hold, wheelie }) {
+// Get on or off, wheelie, and on a phone the pedal and brake. On foot the
+// buttons become jump, run and walk.
+export function Controls({ touch, hold, wheelie, foot, away, onFoot, onCall }) {
+    const small = 'size-16 rounded-full border-2 border-white/40 text-sm font-black shadow-xl';
     return (
-        <div className={`absolute flex items-end gap-3 ${touch ? 'bottom-6 right-4' : 'bottom-6 right-36'}`}>
-            <button type="button" aria-label="ווילי" className={`size-20 rounded-full border-2 border-white/50 text-sm font-black shadow-xl ${wheelie > 0 ? 'scale-95 bg-fuchsia-500' : 'bg-fuchsia-600/85'}`} {...hold('touchWheelie')}>
-                <span className="block text-2xl">🤸</span>
-                ווילי
-            </button>
-            {touch && (
-                <>
-                    <button type="button" aria-label="בלימה" className="size-16 rounded-full border-2 border-white/40 bg-rose-600/85 text-sm font-black shadow-xl" {...hold('touchBrake')}>
-                        בלם
+        <div className={`absolute flex flex-col items-end gap-3 ${touch ? 'bottom-6 right-4' : 'bottom-6 right-36'}`}>
+            <div className="flex gap-3">
+                {foot && away > 3 && (
+                    <button type="button" onClick={(e) => (e.currentTarget.blur(), onCall())} className={`${small} bg-slate-800/85`}>
+                        <span className="block text-lg">📣</span>להביא
                     </button>
-                    <button type="button" aria-label="דיווש" className="size-24 rounded-full border-2 border-white/60 bg-gradient-to-b from-amber-300 to-orange-500 text-xl font-black text-slate-950 shadow-xl" {...hold('touchPedal')}>
-                        דווש
-                    </button>
-                </>
-            )}
+                )}
+                <button type="button" onClick={(e) => (e.currentTarget.blur(), onFoot())} className={`${small} bg-teal-600/90`}>
+                    <span className="block text-lg">{foot ? '🚲' : '🚶'}</span>
+                    {foot ? 'לעלות' : 'לרדת'}
+                </button>
+            </div>
+            <div className="flex items-end gap-3">
+                <button type="button" aria-label={foot ? 'קפיצה' : 'ווילי'} className={`size-20 rounded-full border-2 border-white/50 text-sm font-black shadow-xl ${wheelie > 0 ? 'scale-95 bg-fuchsia-500' : 'bg-fuchsia-600/85'}`} {...hold('touchWheelie')}>
+                    <span className="block text-2xl">{foot ? '⤴️' : '🤸'}</span>
+                    {foot ? 'קפוץ' : 'ווילי'}
+                </button>
+                {touch && (
+                    <>
+                        {foot ? (
+                            <button key="run" type="button" className={`${small} bg-sky-600/90`} {...hold('touchRun')}>
+                                רוץ
+                            </button>
+                        ) : (
+                            <button key="brake" type="button" aria-label="בלימה" className={`${small} bg-rose-600/85`} {...hold('touchBrake')}>
+                                בלם
+                            </button>
+                        )}
+                        <button type="button" aria-label={foot ? 'הליכה' : 'דיווש'} className="size-24 rounded-full border-2 border-white/60 bg-gradient-to-b from-amber-300 to-orange-500 text-xl font-black text-slate-950 shadow-xl" {...hold('touchPedal')}>
+                            {foot ? 'לך' : 'דווש'}
+                        </button>
+                    </>
+                )}
+            </div>
         </div>
     );
 }
 
-export function WheelieCounter({ metres }) {
-    if (metres < 1) return null;
+// The distance of a wheelie, and how close it is to going over.
+export function WheelieCounter({ metres, tilt }) {
+    if (tilt < 0.15) return null;
+    const share = Math.min(1, tilt / FLIP_ANGLE);
+    const danger = tilt > (WHEELIE_ANGLE + FLIP_ANGLE) / 2;
     return (
         <div className="pointer-events-none absolute inset-x-0 top-[40%] text-center drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]">
-            <p className="text-sm font-black text-fuchsia-300">ווילי!</p>
+            <p className={`text-sm font-black ${danger ? 'text-rose-400' : 'text-fuchsia-300'}`}>{danger ? 'לשחרר! מתהפכים' : 'ווילי!'}</p>
             <p className="text-5xl font-black">{metres} מ׳</p>
+            <div dir="ltr" className="mx-auto mt-1 h-3 w-48 overflow-hidden rounded-full border border-white/60 bg-black/50">
+                <div className={`h-full ${danger ? 'bg-rose-500' : 'bg-emerald-400'}`} style={{ width: `${share * 100}%` }} />
+            </div>
         </div>
     );
 }
