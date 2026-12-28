@@ -95,7 +95,16 @@ export function Ride() {
                 // ?capture lets a script drive the game frame by frame.
                 if (capture) window.__ride = { ride, tick, input: input.current };
                 else {
+                    // Three slow seconds in a row and the heavy effects are dropped.
+                    let slow = 0;
+                    let lightened = false;
                     const loop = (now) => {
+                        const gap = (now - last) / 1000;
+                        slow = gap > 0.036 && gap < 0.5 ? slow + gap : Math.max(0, slow - gap);
+                        if (!lightened && slow > 3) {
+                            lightened = true;
+                            ride.lighten();
+                        }
                         tick(Math.min(0.05, (now - last) / 1000));
                         last = now;
                         frame = requestAnimationFrame(loop);
