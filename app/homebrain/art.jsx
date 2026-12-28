@@ -33,6 +33,8 @@ export function Avatar({ name, size = 64 }) {
 const PATHS = {
     home: 'M4 11 12 4l8 7v9h-5v-6H9v6H4z',
     family: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-6 9c0-3.5 2.5-6 6-6s6 2.5 6 6M16 5a3 3 0 0 1 0 6M18 14c2 1 3 3 3 6',
+    shopping: 'M3 4h2l2 11h11l2-8H6M9 20h.01M17 20h.01',
+    gear: 'M6 9h12v11H6zM9 9V6a3 3 0 0 1 6 0v3M9 14h6',
     person: 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 10c0-4 3-7 7-7s7 3 7 7'
 };
 

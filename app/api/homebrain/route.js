@@ -1,4 +1,4 @@
-import { act, createHome, HomeError, joinHome, viewHome } from '../../../lib/homebrain/home';
+import { act, createDemo, createHome, HomeError, joinHome, viewHome } from '../../../lib/homebrain/home';
 import { getDb } from '../../../lib/pilot/db';
 
 export const dynamic = 'force-dynamic';
@@ -23,6 +23,7 @@ export async function POST(request) {
     const body = (await request.json().catch(() => null)) ?? {};
     return reply((db) => {
         if (body.action === 'create') return createHome(db, body);
+        if (body.action === 'demo') return createDemo(db);
         if (body.action === 'join') return joinHome(db, body);
         return act(db, sessionOf(request), body.action, body);
     });

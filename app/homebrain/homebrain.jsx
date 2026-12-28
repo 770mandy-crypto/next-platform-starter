@@ -3,8 +3,11 @@
 import QRCode from 'qrcode';
 import { useCallback, useEffect, useState } from 'react';
 import { Avatar, House, Icon } from './art';
+import { Gear, Shopping } from './lists';
 
 const KEY = 'homebrain-session';
+// The demo lives only in this tab, beside the real session and never over it.
+const DEMO_KEY = 'homebrain-demo';
 // Mirrors ICONS in lib/homebrain/home.js, which runs on the server only.
 const ICONS = ['🐶', '🥛', '📒', '🔑', '🧹', '🎒', '🗑️', '🪴'];
 const ROLES = { admin: 'מנהל הבית', child: 'ילד', pending: 'ממתין לאישור' };
@@ -22,7 +25,9 @@ async function api(session, body) {
 
 export default function HomeBrain() {
     // undefined until the browser's storage has been read.
-    const [session, setSession] = useState(undefined);
+    const [saved, setSession] = useState(undefined);
+    const [demo, setDemo] = useState(null);
+    const session = demo ? demo.sessions[demo.active] : saved;
     const [view, setView] = useState(null);
     const [error, setError] = useState('');
     const [tab, setTab] = useState(null);
@@ -36,7 +41,18 @@ export default function HomeBrain() {
         setTab(null);
     }, []);
 
-    useEffect(() => setSession(localStorage.getItem(KEY)), []);
+    useEffect(() => {
+        setSession(localStorage.getItem(KEY));
+        setDemo(JSON.parse(sessionStorage.getItem(DEMO_KEY)));
+    }, []);
+
+    const showDemo = (value) => {
+        if (value) sessionStorage.setItem(DEMO_KEY, JSON.stringify(value));
+        else sessionStorage.removeItem(DEMO_KEY);
+        setDemo(value);
+        setView(null);
+        setError('');
+    };
 
     // Poll, so an approval or a new task shows up on the other phone.
     useEffect(() => {
@@ -47,7 +63,8 @@ export default function HomeBrain() {
                 .then((data) => live && setView(data))
                 .catch((e) => {
                     if (!live) return;
-                    if (e.status === 401) keep(null);
+                    if (e.status === 401 && demo) showDemo(null);
+                    else if (e.status === 401) keep(null);
                     else setError(e.message);
                 });
         load();
@@ -56,14 +73,17 @@ export default function HomeBrain() {
             live = false;
             clearInterval(timer);
         };
-    }, [session, keep]);
+    }, [session, keep]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const send = async (body) => {
         setBusy(true);
         setError('');
         try {
             const data = await api(session, body);
-            if (data.session) keep(data.session);
+            if (data.sessions) {
+                setTab(null);
+                showDemo({ sessions: data.sessions, active: Object.keys(data.sessions)[0] });
+            } else if (data.session) keep(data.session);
             else setView(data);
             return true;
         } catch (e) {
@@ -83,19 +103,32 @@ export default function HomeBrain() {
                     Home<span>Brain</span>
                 </h1>
             </header>
+            {demo && (
+                <div className="hb-demo">
+                    <span>מצב הדגמה. צפייה בתור:</span>
+                    {Object.keys(demo.sessions).map((name) => (
+                        <button key={name} aria-pressed={demo.active === name} disabled={busy} onClick={() => showDemo({ ...demo, active: name })}>
+                            {name}
+                        </button>
+                    ))}
+                    <button className="hb-link" disabled={busy} onClick={() => showDemo(null)}>
+                        יציאה
+                    </button>
+                </div>
+            )}
             {error && (
                 <p className="hb-error" role="alert">
                     {error}
                 </p>
             )}
-            {session === null && <Welcome send={send} busy={busy} />}
+            {!demo && saved === null && <Welcome send={send} busy={busy} />}
             {session && !view && <p className="hb-note">טוען…</p>}
             {view?.me.role === 'pending' && (
                 <section className="hb-center">
                     <Avatar name={view.me.name} size={96} />
                     <h2>שלום {view.me.name}</h2>
                     <p>הבקשה להצטרף ל{view.homeName} נשלחה. מנהל הבית צריך לאשר אותה.</p>
-                    <button className="hb-secondary" onClick={() => keep(null)}>
+                    <button className="hb-secondary" onClick={() => (demo ? showDemo(null) : keep(null))}>
                         ביטול
                     </button>
                 </section>
@@ -103,10 +136,14 @@ export default function HomeBrain() {
             {view && view.me.role !== 'pending' && (
                 <>
                     {current === 'home' && <Tasks view={view} send={send} busy={busy} />}
-                    {current === 'family' && <Family view={view} send={send} busy={busy} leave={() => keep(null)} />}
+                    {current === 'family' && <Family view={view} send={send} busy={busy} leave={demo ? null : () => keep(null)} />}
+                    {current === 'shopping' && <Shopping view={view} send={send} busy={busy} />}
+                    {current === 'gear' && <Gear view={view} send={send} busy={busy} />}
                     <nav className="hb-nav">
                         {[
                             ['home', 'בית'],
+                            ['shopping', 'קניות'],
+                            ['gear', 'תיק'],
                             ['family', 'משפחה']
                         ].map(([id, label]) => (
                             <button key={id} aria-current={current === id} onClick={() => setTab(id)}>
@@ -162,6 +199,9 @@ function Welcome({ send, busy }) {
             </button>
             <button type="button" className="hb-secondary" onClick={() => setJoining(!joining)}>
                 {joining ? 'יצירת בית חדש' : 'כניסה למשפחה שלי'}
+            </button>
+            <button type="button" className="hb-link" disabled={busy} onClick={() => send({ action: 'demo' })}>
+                סיור בתור הורה או ילד
             </button>
         </form>
     );
@@ -294,9 +334,11 @@ function Family({ view, send, busy, leave }) {
                     ))}
                 </ul>
             </div>
-            <button className="hb-link" onClick={signOut}>
-                התנתקות
-            </button>
+            {leave && (
+                <button className="hb-link" onClick={signOut}>
+                    התנתקות
+                </button>
+            )}
         </section>
     );
 }
