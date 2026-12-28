@@ -2,39 +2,48 @@
 
 const glass = 'border border-white/15 bg-slate-950/55 shadow-lg backdrop-blur-md';
 export const VEHICLE_CHOICES = [
-    { kind: 'bike', icon: '🚲', name: 'אופניים', note: 'מהירים, עד 47 קמ״ש' },
-    { kind: 'scooter', icon: '🛴', name: 'קורקינט', note: 'זריז בפניות ובזינוק' }
+    { kind: 'city', icon: '🚲', name: 'עירוני', note: 'סל פרחים, נוח ומהיר' },
+    { kind: 'bmx', icon: '🚴', name: 'BMX', note: 'זריז, מושלם לווילי' },
+    { kind: 'classic', icon: '🛴', name: 'קלאסי', note: 'קורקינט קליל' },
+    { kind: 'offroad', icon: '🛵', name: 'שטח', note: 'חשמלי, הכי מהיר' },
+    { kind: 'stunt', icon: '🤸', name: 'טריקים', note: 'פניות חדות' }
 ];
 
-export function Title({ vehicle, onVehicle, onStart, touch }) {
+export function Title({ riders, rider, onRider, vehicle, onVehicle, onStart, touch }) {
+    const chosen = VEHICLE_CHOICES.find((c) => c.kind === vehicle);
     return (
-        <div className="absolute inset-0 flex items-end justify-center overflow-y-auto bg-gradient-to-t from-slate-950/90 via-slate-950/30 to-transparent p-5 text-center">
-            <div className="w-full max-w-xl">
-                <p className="text-xs font-black tracking-[0.4em] text-amber-300" dir="ltr">NEW YORK CITY</p>
-                <h1 className="mt-1 bg-gradient-to-b from-white to-amber-200 bg-clip-text text-5xl font-black leading-tight text-transparent drop-shadow-lg sm:text-7xl">פדלים בניו יורק</h1>
-                <p className="mt-2 font-bold text-white/90 sm:text-lg">מוושינגטון סקוור עד טיימס סקוור, ברחובות האמיתיים.</p>
-                <div className="mt-5 grid grid-cols-2 gap-3">
-                    {VEHICLE_CHOICES.map((c) => (
-                        <button
-                            key={c.kind}
-                            type="button"
-                            aria-pressed={vehicle === c.kind}
-                            onClick={() => onVehicle(c.kind)}
-                            className={`rounded-3xl p-3 transition ${vehicle === c.kind ? 'border-2 border-amber-300 bg-amber-300/25 shadow-[0_0_28px_#fbbf2466]' : glass}`}
-                        >
-                            <span className="block text-4xl">{c.icon}</span>
-                            <span className="block text-lg font-black">{c.name}</span>
-                            <span className="block text-xs text-white/75">{c.note}</span>
+        <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-3 text-center sm:p-5">
+            <div className="drop-shadow-[0_3px_10px_rgba(20,10,50,0.85)]">
+                <p className="text-xs font-black tracking-[0.4em] text-amber-200" dir="ltr">NEW YORK CITY</p>
+                <h1 className="bg-gradient-to-b from-white to-amber-200 bg-clip-text text-4xl font-black leading-tight text-transparent sm:text-6xl">פדלים בניו יורק</h1>
+            </div>
+            <div className={`pointer-events-auto mx-auto w-full max-w-xl rounded-3xl p-3 ${glass}`}>
+                <div className="grid grid-cols-6 gap-1">
+                    {riders.map((c) => (
+                        <button key={c.id} type="button" aria-pressed={rider === c.id} onClick={() => onRider(c.id)} className={`flex flex-col items-center gap-1 rounded-2xl py-1.5 ${rider === c.id ? 'bg-white/20 ring-2 ring-amber-300' : ''}`}>
+                            <span className="grid size-9 place-items-center rounded-full border-2 border-white/70" style={{ background: c.top }}>
+                                <span className="size-4 rounded-full" style={{ background: c.helmet ?? c.cap }} />
+                            </span>
+                            <span className="text-xs font-bold">{c.name}</span>
                         </button>
                     ))}
                 </div>
-                <button type="button" onClick={onStart} className="mt-4 w-full rounded-full bg-gradient-to-l from-amber-300 to-orange-500 py-4 text-2xl font-black text-slate-950 shadow-xl active:scale-95">
+                <div className="mt-2 grid grid-cols-5 gap-1">
+                    {VEHICLE_CHOICES.map((c) => (
+                        <button key={c.kind} type="button" aria-pressed={vehicle === c.kind} onClick={() => onVehicle(c.kind)} className={`rounded-2xl py-1.5 ${vehicle === c.kind ? 'bg-amber-300/30 ring-2 ring-amber-300' : 'bg-white/5'}`}>
+                            <span className="block text-2xl">{c.icon}</span>
+                            <span className="block text-xs font-black">{c.name}</span>
+                        </button>
+                    ))}
+                </div>
+                <p className="mt-1 text-xs text-white/75">{chosen.note}</p>
+                <button type="button" onClick={onStart} className="mt-2 w-full rounded-full bg-gradient-to-l from-amber-300 to-orange-500 py-3 text-xl font-black text-slate-950 shadow-xl active:scale-95">
                     יוצאים לדרך
                 </button>
-                <p className="mt-3 text-sm text-white/80">
+                <p className="mt-2 text-[11px] text-white/70 [@media(max-height:760px)]:hidden">
                     {touch ? 'אגודל שמאל מסובב את הכידון · מימין: דיווש, בלם וווילי' : 'W/↑ דיווש · S/↓ בלימה · A D פנייה · Shift ספרינט · F ווילי · K להחליף כלי · B פעמון · V מצלמה · J שליחויות · N יום/לילה · M מוזיקה'}
                 </p>
-                <p className="mt-2 text-[11px] text-white/55">מפה: © OpenStreetMap contributors · OpenFreeMap</p>
+                <p className="text-[10px] text-white/50">מפה: © OpenStreetMap contributors · OpenFreeMap</p>
             </div>
         </div>
     );

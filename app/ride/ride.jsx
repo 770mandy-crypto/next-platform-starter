@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Controls, Speedometer, Status, SteerRing, Title, Toolbar, WheelieCounter } from './hud';
+import { CHARACTERS } from 'lib/ride/characters';
+import { Controls, Speedometer, Status, SteerRing, Title, Toolbar, VEHICLE_CHOICES, WheelieCounter } from './hud';
 
 const SKY_ORDER = ['day', 'evening', 'night'];
 const SKY_ICON = { day: '☀️', evening: '🌇', night: '🌙' };
@@ -14,7 +15,8 @@ export function Ride() {
     const input = useRef({ keys: new Set(), stick: null, touchPedal: false, touchBrake: false, touchWheelie: false });
     const [phase, setPhase] = useState('loading'); // loading | title | flight | riding | error
     const [hud, setHud] = useState({ kmh: 0, street: '', job: null, left: 0, money: 0, dist: 0, wheelie: 0 });
-    const [vehicle, setVehicle] = useState('bike');
+    const [vehicle, setVehicle] = useState('city');
+    const [rider, setRider] = useState(CHARACTERS[0].id);
     const [toast, setToast] = useState(null);
     const [sky, setSky] = useState('day');
     const [music, setMusic] = useState(true);
@@ -128,7 +130,11 @@ export function Ride() {
     const actions = useRef({});
     actions.current = {
         bell: () => audioRef.current?.bell(),
-        vehicle: (kind = vehicle === 'bike' ? 'scooter' : 'bike') => {
+        rider: (id) => {
+            rideRef.current?.choose(id);
+            setRider(id);
+        },
+        vehicle: (kind = VEHICLE_CHOICES[(VEHICLE_CHOICES.findIndex((c) => c.kind === vehicle) + 1) % VEHICLE_CHOICES.length].kind) => {
             rideRef.current?.ride(kind);
             setVehicle(kind);
         },
@@ -210,7 +216,7 @@ export function Ride() {
             {phase === 'loading' && <Center>בונים את מנהטן…</Center>}
             {phase === 'error' && <Center>לא הצלחנו לטעון את העיר. צריך דפדפן עם WebGL 2, ואז לרענן.</Center>}
 
-            {phase === 'title' && <Title vehicle={vehicle} onVehicle={(kind) => actions.current.vehicle(kind)} onStart={start} touch={touch} />}
+            {phase === 'title' && <Title riders={CHARACTERS} rider={rider} onRider={(id) => actions.current.rider(id)} vehicle={vehicle} onVehicle={(kind) => actions.current.vehicle(kind)} onStart={start} touch={touch} />}
             {phase === 'flight' && <p className="pointer-events-none absolute inset-x-0 bottom-6 text-center text-sm font-bold drop-shadow">לחיצה לדילוג</p>}
 
             {riding && (
@@ -219,7 +225,7 @@ export function Ride() {
                     <Toolbar
                         items={[
                             ['פעמון', '🔔', () => actions.current.bell()],
-                            ['להחליף כלי', vehicle === 'bike' ? '🛴' : '🚲', () => actions.current.vehicle()],
+                            ['להחליף כלי', VEHICLE_CHOICES.find((c) => c.kind === vehicle).icon, () => actions.current.vehicle()],
                             ['מצלמה', '🎥', () => actions.current.view()],
                             ['שליחויות', '📦', () => actions.current.jobs()],
                             ['יום או לילה', SKY_ICON[sky], () => actions.current.sky()],
