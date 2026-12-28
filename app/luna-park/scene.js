@@ -1,450 +1,245 @@
-// Everything three.js: the park, the ten rides and the people. Each ride gets an
-// `update(phase)` and a list of `seats` (anchor objects that move with it), so
-// the game only needs a seat's world pose to carry a rider.
+// The park: the gate, the scenery, the ten rides and the computer visitors who
+// walk around and take rides on their own.
 import * as THREE from 'three';
-import { BOOTHS, GATE_WIDTH, GATE_Z, LOOK_IDS, PARK_HALF, RIDES, STALLS, TRASH_SPOTS } from 'lib/park/world';
+import { BOOTHS, GATE_Z, heightAt, LOOK_IDS, PARK_HALF, QUEUE_LENGTH, queueSpot, RIDES, STALLS, TRASH_SPOTS, WALKWAYS } from 'lib/park/world';
+import { add, ball, beam, box, bulb, C, cyl, faceDisc, group, mat, paintedMat, rays, star, stripes, TAU, textSprite, torus, V, bake } from './kit';
+import { makePerson } from './people';
+import { builders, bush, lamp } from './rides';
 
-const TAU = Math.PI * 2;
-const materials = new Map();
-function mat(color, extra) {
-    const key = `${color}${extra ? JSON.stringify(extra) : ''}`;
-    if (!materials.has(key)) materials.set(key, new THREE.MeshStandardMaterial({ color, roughness: 0.65, ...extra }));
-    return materials.get(key);
-}
+export { makePerson };
 
-function mesh(parent, geometry, color, x = 0, y = 0, z = 0, extra) {
-    const m = new THREE.Mesh(geometry, mat(color, extra));
-    m.position.set(x, y, z);
-    m.castShadow = true;
-    m.receiveShadow = true;
-    parent.add(m);
-    return m;
-}
-const box = (p, w, h, d, c, x, y, z, e) => mesh(p, new THREE.BoxGeometry(w, h, d), c, x, y, z, e);
-const cyl = (p, rt, rb, h, c, x, y, z, seg = 16) => mesh(p, new THREE.CylinderGeometry(rt, rb, h, seg), c, x, y, z);
-const ball = (p, r, c, x, y, z, e) => mesh(p, new THREE.SphereGeometry(r, 16, 12), c, x, y, z, e);
-const group = (p, x = 0, y = 0, z = 0) => {
-    const g = new THREE.Group();
-    g.position.set(x, y, z);
-    p.add(g);
-    return g;
-};
-
-function beam(parent, a, b, radius, color) {
-    const dir = b.clone().sub(a);
-    const m = cyl(parent, radius, radius, dir.length(), color, 0, 0, 0, 8);
-    m.position.copy(a).addScaledVector(dir, 0.5);
-    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
-    return m;
-}
-const V = (x, y, z) => new THREE.Vector3(x, y, z);
-
-export function textSprite(text, { size = 1, bg = 'rgba(15,23,42,0.85)', color = '#fff' } = {}) {
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 112;
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = bg;
-    ctx.beginPath();
-    ctx.roundRect(4, 4, 504, 104, 40);
-    ctx.fill();
-    ctx.fillStyle = color;
-    ctx.font = 'bold 54px Heebo, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.direction = 'rtl';
-    ctx.fillText(text, 256, 60, 480);
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true }));
-    sprite.scale.set(size * 4.6, size, 1);
-    return sprite;
-}
-
-// --- The artwork: flat cut-outs of the original pictures, lit by nothing so the
-// colours stay exactly as drawn.
-const textures = new Map();
-function art(name) {
-    if (!textures.has(name)) {
-        const texture = new THREE.TextureLoader().load(`/luna-park/${name}.webp`);
-        texture.colorSpace = THREE.SRGBColorSpace;
-        texture.anisotropy = 8;
-        textures.set(name, texture);
-    }
-    return textures.get(name);
-}
-function cutout(name) {
-    const geometry = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
-    const material = new THREE.MeshBasicMaterial({ map: art(name), alphaTest: 0.5, side: THREE.DoubleSide, toneMapped: false, fog: false });
-    const m = new THREE.Mesh(geometry, material);
-    m.visible = false;
-    return m;
-}
-// Stands a cut-out at its real proportions once its picture has arrived.
-function size(m, width, height, mirror = 1) {
-    const image = m.material.map.image;
-    if (!image) return;
-    const aspect = image.width / image.height;
-    if (width) m.scale.set(width, width / aspect, 1);
-    else m.scale.set(height * aspect * mirror, height, 1);
-    m.visible = true;
-}
-const yawTo = (from, camera) => Math.atan2(camera.position.x - from.x, camera.position.z - from.z);
-
-const PERSON_HEIGHT = 4.2;
-const UP = new THREE.Vector3(0, 1, 0);
-const turned = new THREE.Quaternion();
-
-// A character that always faces the camera and looks the way it is walking.
-export function makePerson(look, name) {
-    const g = new THREE.Group();
-    const body = cutout(look);
-    g.add(body);
-    if (name) {
-        const label = textSprite(name, { size: 0.55 });
-        label.position.y = PERSON_HEIGHT + 0.6;
-        g.add(label);
-    }
-    let current = look;
-    let mirror = 1;
-    const last = new THREE.Vector3();
-    g.userData.setLook = (next) => {
-        if (next === current) return;
-        current = next;
-        body.material.map = art(next);
-    };
-    g.userData.walk = (t, moving) => (body.position.y = moving ? Math.abs(Math.sin(t * 9)) * 0.22 : 0);
-    g.userData.face = (camera) => {
-        const yaw = yawTo(g.position, camera);
-        const sideways = (g.position.x - last.x) * Math.cos(yaw) - (g.position.z - last.z) * Math.sin(yaw);
-        if (Math.abs(sideways) > 0.01) mirror = sideways < 0 ? -1 : 1;
-        last.copy(g.position);
-        body.quaternion.copy(g.quaternion).invert().multiply(turned.setFromAxisAngle(UP, yaw));
-        size(body, 0, PERSON_HEIGHT, mirror);
-    };
-    return g;
-}
-
-function seatAt(parent, x, y, z, ry = 0) {
-    const anchor = group(parent, x, y, z);
-    anchor.rotation.y = ry;
-    return anchor;
-}
-
-// --- Roller coasters -------------------------------------------------------
-function coaster(root, ride, { track, rail, car, points }) {
-    const curve = new THREE.CatmullRomCurve3(points.map(([x, y, z]) => V(ride.x + x, y, ride.z + z)), true, 'centripetal');
-    const length = curve.getLength();
-    const N = 400;
-    // Time to reach each step of the track: slow on the hills, fast in the dips.
-    const top = Math.max(...points.map((p) => p[1]));
-    const times = [0];
-    for (let i = 1; i <= N; i++) {
-        const y = curve.getPointAt((i - 0.5) / N).y;
-        times.push(times[i - 1] + length / N / Math.sqrt(30 + 2 * 9 * (top - y)));
-    }
-    const lap = times[N];
-    const uAt = (time) => {
-        const t = ((time % lap) + lap) % lap;
-        let lo = 0;
-        let hi = N;
-        while (hi - lo > 1) {
-            const mid = (lo + hi) >> 1;
-            if (times[mid] <= t) lo = mid;
-            else hi = mid;
+function gate(scene) {
+    const g = group(scene, 0, 0, GATE_Z);
+    for (const s of [-1, 1]) {
+        const x = s * 12.8;
+        cyl(g, 2.7, 3, 11, C.red, x, 5.5, -1.6, 12);
+        cyl(g, 3, 3, 0.6, C.cream, x, 11.2, -1.6, 12);
+        cyl(g, 2.2, 2.2, 4, C.cream, x, 13.4, -1.6, 12);
+        cyl(g, 2.6, 2.6, 0.4, C.gold, x, 15.5, -1.6, 12);
+        add(g, new THREE.SphereGeometry(2.4, 24, 10, 0, TAU, 0, Math.PI / 2), stripes(C.teal, C.deep, 12), x, 15.7, -1.6);
+        cyl(g, 0.12, 0.12, 4, C.gold, x, 19.6, -1.6, 6);
+        ball(g, 0.35, C.gold, x, 18.2, -1.6);
+        box(g, 2.4, 1.2, 0.1, C.red, x + s * 1.25, 21, -1.6);
+        for (const face of [-1, 1]) {
+            for (const dx of [-0.9, 0.9]) box(g, 0.8, 1.7, 0.2, mat('#ffd76a', true), x + dx, 13.4, -1.6 + face * 2.05);
+            star(g, 1.1, x, 8.4, -1.6 + face * 2.95, C.gold, 8);
         }
-        return (lo + (t - times[lo]) / (times[hi] - times[lo])) / N;
-    };
-
-    const up = V(0, 1, 0);
-    const offset = (u, side) => {
-        const t = curve.getTangentAt(u);
-        return curve.getPointAt(u).addScaledVector(new THREE.Vector3().crossVectors(t, up).normalize(), side);
-    };
-    for (const side of [-0.8, 0.8]) {
-        const path = new THREE.CatmullRomCurve3(Array.from({ length: 200 }, (_, i) => offset(i / 200, side)), true);
-        mesh(root, new THREE.TubeGeometry(path, 400, 0.18, 8, true), rail);
     }
-    for (let i = 0; i < 160; i++) {
-        const u = i / 160;
-        beam(root, offset(u, -0.8), offset(u, 0.8), 0.1, track);
-        const p = curve.getPointAt(u);
-        if (i % 5 === 0 && p.y > 1.5) beam(root, V(p.x, 0, p.z), V(p.x, p.y - 0.2, p.z), 0.22, '#e2e8f0');
+    // The arch, its striped underside and the sign, painted on both faces.
+    for (let i = 0; i < 28; i++) {
+        const a = (i / 28) * Math.PI + Math.PI / 56;
+        const block = box(g, 1.3, 1.1, 1.6, i % 2 ? C.red : C.cream, Math.cos(a) * 10.8, 7.2 + Math.sin(a) * 5.6, -0.2);
+        block.rotation.z = Math.atan2(Math.cos(a) * 10.8, -Math.sin(a) * 5.6);
+        bulb(g, Math.cos(a) * 10.3, 7.2 + Math.sin(a) * 5, 0.75, 0.22);
+        bulb(g, Math.cos(a) * 10.3, 7.2 + Math.sin(a) * 5, -1.1, 0.22);
     }
+    const sign = paintedMat('gate-sign', 1024, 256, (ctx, w, h) => {
+        ctx.fillStyle = C.navy;
+        ctx.beginPath();
+        ctx.roundRect(6, 6, w - 12, h - 12, 110);
+        ctx.fill();
+        ctx.lineWidth = 14;
+        ctx.strokeStyle = C.gold;
+        ctx.stroke();
+        ctx.direction = 'ltr';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = 'bold 150px Georgia, serif';
+        ctx.lineWidth = 16;
+        ctx.strokeStyle = '#a8322d';
+        ctx.strokeText('LUNA PARK', w / 2, h / 2 + 8, w - 190);
+        ctx.fillStyle = '#ffd76a';
+        ctx.fillText('LUNA PARK', w / 2, h / 2 + 8, w - 190);
+        ctx.font = '70px serif';
+        ctx.fillText('★', 62, h / 2);
+        ctx.fillText('★', w - 62, h / 2);
+    }, { transparent: true });
+    for (const face of [1, -1]) {
+        const board = add(g, new THREE.PlaneGeometry(19, 4.75), sign, 0, 15.2, -0.2 + face * 0.65);
+        board.rotation.y = face > 0 ? 0 : Math.PI;
+    }
+    // Crescent moon with its trail of stars.
+    faceDisc(g, 2.3, -1, 19.6, 0.4, 'moon');
+    faceDisc(g, 2.3, -1, 19.6, -0.8, 'moon').rotation.y = Math.PI;
+    for (let i = 0; i < 4; i++) {
+        star(g, 0.9 - i * 0.12, 2.6 + i * 1.8, 20.6 - i * 0.8, 0);
+        beam(g, V(1, 19.8 - i * 0.3, 0), V(2.6 + i * 1.8, 20.6 - i * 0.8, 0), 0.07, C.gold);
+    }
+    // Ticket booths and turnstiles.
+    for (const b of BOOTHS) {
+        const z = b.z - GATE_Z;
+        cyl(g, 2, 2.1, 1.6, C.teal, b.x, 0.8, z, 10);
+        for (let i = 0; i < 10; i++) {
+            const a = (i / 10) * TAU;
+            cyl(g, 0.14, 0.14, 2, C.gold, b.x + Math.sin(a) * 1.9, 2.6, z + Math.cos(a) * 1.9, 6);
+        }
+        cyl(g, 1.3, 1.3, 2, C.cream, b.x, 2.6, z, 10);
+        add(g, new THREE.CylinderGeometry(2.2, 2.6, 0.7, 24, 1, true), stripes(C.red, C.white, 14), b.x, 3.9, z);
+        add(g, new THREE.SphereGeometry(2.1, 24, 8, 0, TAU, 0, Math.PI / 2), stripes(C.teal, C.gold, 12), b.x, 4.2, z).scale.y = 0.75;
+        ball(g, 0.3, C.gold, b.x, 6, z);
+        const clerk = makePerson('worker');
+        clerk.position.set(b.x, 0.3, b.z + 1.3);
+        scene.add(clerk);
+        const label = textSprite('🎟️ קופה · חינם', { size: 0.9 });
+        label.position.set(b.x, 7.4, b.z);
+        scene.add(label);
+    }
+    for (const x of [-7.5, -4.5, 4.5, 7.5]) {
+        box(g, 0.9, 1.6, 1.4, C.teal, x, 0.8, 0);
+        box(g, 1, 0.2, 1.5, '#cfd6df', x, 1.7, 0);
+        star(g, 0.35, x, 0.9, 0.75);
+        beam(g, V(x + 0.45, 1.2, 0), V(x + (x < 0 ? 1.5 : -1.5), 1.2, 0), 0.08, '#cfd6df');
+    }
+    // The compass star on the plaza in front.
+    for (const [r, color, y] of [[8, C.coral, 0.07], [6.4, C.cream, 0.08], [5.6, C.teal, 0.09]]) cyl(g, r, r, 0.02, color, 0, y, 14, 48);
+    const compass = star(g, 5.4, 0, 0.14, 14, C.gold, 8);
+    compass.rotation.x = -Math.PI / 2;
+    compass.scale.z = 0.08;
+}
 
-    const seats = [];
-    const cars = Array.from({ length: 6 }, (_, i) => {
-        const c = new THREE.Group();
-        root.add(c);
-        box(c, 2, 0.6, 2.4, car, 0, 0.5, 0);
-        box(c, 2, 0.7, 0.2, car, 0, 1.1, -1.1);
-        if (i === 0) ball(c, 0.8, track, 0, 0.7, 1.3);
-        for (const x of [-0.45, 0.45]) seats.push(seatAt(c, x, 0.3, 0));
-        return c;
+// A shop with a counter, an awning, a sign and something big on the roof.
+function shopHouse(scene, park, shop) {
+    const s = Math.sign(shop.building);
+    const burger = shop.id === 'burger';
+    const h = group(park, shop.building, 0, shop.z);
+    h.rotation.y = -s * (Math.PI / 2);
+    const main = burger ? C.red : C.teal;
+    box(h, 8, 5, 6, C.cream, 0, 2.5, -0.5);
+    box(h, 8.3, 0.5, 6.3, main, 0, 5.2, -0.5);
+    box(h, 5.6, 2.2, 0.15, '#4a3326', 0, 2.8, 2.55);
+    box(h, 6.2, 0.3, 1.2, C.wood, 0, 1.6, 3);
+    box(h, 6, 1.45, 0.3, main, 0, 0.72, 2.7);
+    for (let i = 0; i < 8; i++) box(h, 0.85, 0.2, 1.7, i % 2 ? C.white : main, -2.98 + i * 0.85, 4.25, 3.2).rotation.x = 0.35;
+    for (let i = 0; i <= 12; i++) bulb(h, -3.9 + i * 0.65, 5.2, 2.75, 0.14);
+    for (const x of [-3.4, 3.4]) {
+        cyl(h, 0.12, 0.12, 1.6, C.navy, x * 1.15, 0.8, 5.4, 6);
+        cyl(h, 0.9, 0.9, 0.12, C.white, x * 1.15, 1.6, 5.4, 14);
+        add(h, new THREE.ConeGeometry(1.5, 0.7, 12), stripes(main, C.cream, 6), x * 1.15, 3.6, 5.4);
+        cyl(h, 0.05, 0.05, 2, C.gold, x * 1.15, 2.6, 5.4, 5);
+    }
+    if (burger) {
+        ball(h, 2, '#e09a35', 0, 7.2, -0.5, 18).scale.y = 0.55;
+        cyl(h, 2.2, 2.2, 0.3, '#5fae3a', 0, 6.55, -0.5, 20);
+        cyl(h, 2.05, 2.05, 0.55, '#6b3a1e', 0, 6.15, -0.5, 20);
+        cyl(h, 2, 1.8, 0.6, '#e09a35', 0, 5.65, -0.5, 20);
+        for (let i = 0; i < 14; i++) ball(h, 0.12, C.cream, Math.sin(i * 2.4) * 1.3, 8.05 - (i % 3) * 0.15, -0.5 + Math.cos(i * 2.4) * 1.1, 6);
+    } else {
+        cyl(h, 1.7, 1.3, 2.4, C.white, 0, 6.7, -0.5, 20);
+        cyl(h, 1.55, 1.55, 0.1, '#6b3a1e', 0, 7.92, -0.5, 20);
+        torus(h, 0.75, 0.25, C.white, 1.85, 6.8, -0.5, 18);
+        star(h, 0.6, 0, 6.7, 1.1);
+        for (const x of [-0.5, 0.5]) for (let i = 0; i < 3; i++) ball(h, 0.3 - i * 0.05, C.white, x + Math.sin(i * 2) * 0.3, 8.6 + i * 0.6, -0.5, 8);
+    }
+    const label = textSprite(`${shop.icon} ${shop.name}`, { size: 1.2 });
+    label.position.set(shop.x + s * 1.5, 6.4, shop.z + 3);
+    scene.add(label);
+}
+
+// The rails of a ride's waiting line.
+function queueRails(park, ride) {
+    const a = queueSpot(ride, -0.6).x;
+    const b = queueSpot(ride, QUEUE_LENGTH).x;
+    for (const dz of [-1.2, 1.2]) {
+        for (let i = 0; i <= 5; i++) {
+            const x = a + ((b - a) * i) / 5;
+            cyl(park, 0.1, 0.1, 1.3, C.navy, x, 0.65, ride.entry.z + dz, 6);
+            ball(park, 0.16, C.gold, x, 1.36, ride.entry.z + dz, 6);
+        }
+        for (const y of [0.6, 1.15]) box(park, Math.abs(b - a), 0.09, 0.09, C.teal, (a + b) / 2, y, ride.entry.z + dz);
+    }
+}
+
+// People waiting in line. While the ride runs, the front one walks on board,
+// everyone steps up and someone new joins at the back.
+function queueLine(scene, ride, n) {
+    const line = Array.from({ length: QUEUE_LENGTH }, (_, i) => {
+        const person = makePerson(LOOK_IDS[(n + i) % LOOK_IDS.length]);
+        const spot = queueSpot(ride, i);
+        person.position.set(spot.x, 0, spot.z);
+        scene.add(person);
+        return { person, place: i, boarding: 0 };
     });
-    const gap = 3 / length;
-    const look = new THREE.Vector3();
-    return {
-        seats,
-        update(phase) {
-            const head = uAt(phase);
-            cars.forEach((c, i) => {
-                const u = (head - i * gap + 1) % 1;
-                c.position.copy(curve.getPointAt(u));
-                look.copy(c.position).add(curve.getTangentAt(u));
-                c.lookAt(look);
-            });
+    let wait = 3 + n;
+    const walkTo = (person, x, z, dt) => {
+        const dx = x - person.position.x;
+        const dz = z - person.position.z;
+        const left = Math.hypot(dx, dz);
+        if (left < 0.1) return false;
+        const step = Math.min(left, 3.2 * dt);
+        person.position.x += (dx / left) * step;
+        person.position.z += (dz / left) * step;
+        person.rotation.y = Math.atan2(dx, dz);
+        return true;
+    };
+    return (dt, t, running, visible) => {
+        if (running) wait -= dt;
+        if (wait <= 0) {
+            wait = 7 + (n % 3);
+            const front = line.find((q) => q.place === 0 && !q.boarding);
+            if (front) {
+                front.boarding = 1;
+                for (const q of line) if (q !== front) q.place -= 1;
+            }
+        }
+        for (const q of line) {
+            let moving;
+            if (q.boarding) {
+                // First to the entry, then up to the ride.
+                const tx = q.boarding === 1 ? ride.entry.x : ride.entry.x + (ride.x - ride.entry.x) * 0.45;
+                const tz = q.boarding === 1 ? ride.entry.z : ride.entry.z + (ride.z - ride.entry.z) * 0.45;
+                moving = walkTo(q.person, tx, tz, dt);
+                if (!moving && q.boarding === 1) q.boarding = 2;
+                else if (!moving) {
+                    q.boarding = 0;
+                    q.place = QUEUE_LENGTH - 1;
+                    const back = queueSpot(ride, QUEUE_LENGTH + 1);
+                    q.person.position.set(back.x, 0, back.z);
+                }
+            } else {
+                const spot = queueSpot(ride, q.place);
+                moving = walkTo(q.person, spot.x, spot.z, dt);
+                if (!moving) q.person.rotation.y = queueSpot(ride, 0).x > spot.x - 0.01 && q.place > 0 ? Math.atan2(queueSpot(ride, 0).x - spot.x, 0) : Math.atan2(ride.entry.x - spot.x, 0);
+            }
+            q.person.visible = visible;
+            q.person.position.y = heightAt(q.person.position.x, q.person.position.z);
+            if (visible) q.person.userData.animate(t + q.place, { moving });
         }
     };
 }
 
-// --- The other rides -------------------------------------------------------
-const builders = {
-    dragon: (root, ride) =>
-        coaster(root, ride, {
-            track: '#0f766e', rail: '#e5484d', car: '#1e3a8a',
-            points: [[0, 2, 22], [-18, 3, 20], [-28, 12, 6], [-24, 24, -14], [-8, 6, -24], [8, 17, -18], [18, 4, -24], [28, 11, -6], [22, 3, 10], [14, 7, 20]]
-        }),
-    flume(root, ride) {
-        const water = cyl(root, 1, 1, 0.3, '#22b8cf', ride.x, 0.2, ride.z, 40);
-        water.scale.set(20, 1, 14);
-        for (let i = 0; i < 14; i++) {
-            const rock = mesh(root, new THREE.DodecahedronGeometry(3 + (i % 3)), '#8d8178', ride.x + ((i * 7) % 17) - 8, 2 + (i % 4) * 2, ride.z - 14 + ((i * 5) % 7));
-            rock.rotation.set(i, i * 2, 0);
-        }
-        return coaster(root, ride, {
-            track: '#38bdf8', rail: '#b45309', car: '#92400e',
-            points: [[0, 2, 22], [-18, 2, 14], [-24, 7, 0], [-14, 18, -14], [0, 20, -18], [10, 12, -6], [14, 2, 4], [24, 2, 12], [16, 2, 21]]
-        });
-    },
-    pendulum(root, ride) {
-        const base = group(root, ride.x, 0, ride.z);
-        for (const x of [-7, 7]) for (const z of [-5, 5]) beam(base, V(x, 0, z), V(x * 0.15, 17, 0), 0.6, '#0f766e');
-        ball(base, 1.8, '#e5484d', 0, 17, 0);
-        const arm = group(base, 0, 17, 0);
-        beam(arm, V(0, 0, 0), V(0, -12, 0), 0.6, '#facc15');
-        const disc = group(arm, 0, -13, 0);
-        mesh(disc, new THREE.TorusGeometry(4, 0.6, 10, 36), '#e5484d').rotation.x = Math.PI / 2;
-        cyl(disc, 3.6, 3.6, 0.4, '#0f766e', 0, 0, 0, 32);
-        const seats = [];
-        for (let i = 0; i < 12; i++) {
-            const a = (i / 12) * TAU;
-            box(disc, 1, 1.3, 0.3, '#1e293b', Math.sin(a) * 4.3, 0.2, Math.cos(a) * 4.3);
-            seats.push(seatAt(disc, Math.sin(a) * 4.9, -0.8, Math.cos(a) * 4.9, a));
-        }
-        return {
-            seats,
-            update(phase) {
-                arm.rotation.z = Math.sin(phase * 0.9) * 1.6;
-                disc.rotation.y = phase * 1.1;
-            }
-        };
-    },
-    ferris(root, ride) {
-        const base = group(root, ride.x, 0, ride.z);
-        const R = 15;
-        const hub = group(base, 0, R + 4, 0);
-        for (const z of [-2, 2]) for (const x of [-8, 8]) beam(base, V(x, 0, z), V(0, R + 4, z), 0.45, '#f8fafc');
-        const wheel = group(hub);
-        for (const z of [-1.3, 1.3]) mesh(wheel, new THREE.TorusGeometry(R, 0.25, 8, 72), '#ec4899', 0, 0, z);
-        const gondolas = [];
-        const seats = [];
-        const colors = ['#f43f5e', '#f59e0b', '#22c55e', '#06b6d4', '#8b5cf6', '#f97316'];
-        for (let i = 0; i < 12; i++) {
-            const a = (i / 12) * TAU;
-            for (const z of [-1.3, 1.3]) beam(wheel, V(0, 0, z), V(Math.cos(a) * R, Math.sin(a) * R, z), 0.1, '#fbcfe8');
-            ball(wheel, 0.4, '#fef08a', Math.cos(a) * R, Math.sin(a) * R, 1.6, { emissive: '#facc15' });
-            beam(wheel, V(Math.cos(a) * R, Math.sin(a) * R, 1.3), V(Math.cos(a) * R, Math.sin(a) * R, 3.6), 0.12, '#e2e8f0');
-            const g = group(hub);
-            box(g, 2.4, 1, 2.2, colors[i % 6], 0, -1.9, 0);
-            cyl(g, 0.2, 1.7, 0.7, colors[i % 6], 0, 0.2, 0);
-            for (const x of [-1.1, 1.1]) beam(g, V(x, -1.5, 0), V(x, 0, 0), 0.07, '#e2e8f0');
-            seats.push(seatAt(g, 0, -2.3, 0));
-            gondolas.push({ g, a });
-        }
-        return {
-            seats,
-            update(phase) {
-                const turn = phase * 0.14 - Math.PI / 2;
-                wheel.rotation.z = turn;
-                for (const { g, a } of gondolas) g.position.set(Math.cos(a + turn) * R, Math.sin(a + turn) * R, 3.6);
-            }
-        };
-    },
-    carousel(root, ride) {
-        const base = group(root, ride.x, 0, ride.z);
-        cyl(base, 8, 8.4, 0.6, '#be185d', 0, 0.3, 0, 40);
-        const spin = group(base);
-        cyl(spin, 0.8, 0.8, 7, '#fbbf24', 0, 4, 0);
-        cyl(spin, 0.3, 8.6, 2.6, '#f43f5e', 0, 8.3, 0, 12);
-        ball(spin, 0.6, '#fde047', 0, 9.9, 0);
-        const seats = [];
-        const horses = Array.from({ length: 10 }, (_, i) => {
-            const a = (i / 10) * TAU;
-            const h = group(spin, Math.cos(a) * 6, 2, Math.sin(a) * 6);
-            h.rotation.y = -a;
-            cyl(h, 0.08, 0.08, 6, '#fde68a', 0, 2, 0);
-            const color = i % 2 ? '#f8fafc' : '#a16207';
-            box(h, 0.7, 0.8, 1.9, color, 0, 0, 0);
-            box(h, 0.45, 1.1, 0.5, color, 0, 0.7, 1);
-            box(h, 0.4, 0.4, 0.8, color, 0, 1.2, 1.3);
-            for (const x of [-0.25, 0.25]) for (const z of [-0.7, 0.7]) box(h, 0.18, 0.8, 0.18, color, x, -0.7, z);
-            seats.push(seatAt(h, 0, -0.3, -0.1));
-            return h;
-        });
-        return {
-            seats,
-            update(phase) {
-                spin.rotation.y = -phase * 0.6;
-                horses.forEach((h, i) => (h.position.y = 2.1 + Math.sin(phase * 2.4 + i * 1.3) * 0.5));
-            }
-        };
-    },
-    pirate(root, ride) {
-        const base = group(root, ride.x, 0, ride.z);
-        for (const x of [-5, 5]) for (const z of [-6, 6]) beam(base, V(x, 0, z), V(x * 0.2, 14, 0), 0.4, '#475569');
-        const swing = group(base, 0, 14, 0);
-        const boat = group(swing, 0, -11, 0);
-        box(boat, 4.5, 1.6, 10, '#92400e');
-        for (const z of [-6, 6]) box(boat, 3.5, 2.6, 2.4, '#78350f', 0, 0.8, z);
-        for (const z of [-4, 4]) beam(swing, V(0, 0, 0), V(0, -10.5, z), 0.2, '#cbd5e1');
-        cyl(boat, 0.15, 0.15, 5, '#451a03', 0, 3, 0);
-        box(boat, 0.1, 2, 3, '#111827', 0, 4.4, 1.6);
-        const seats = [];
-        for (let row = 0; row < 6; row++) for (const x of [-1, 1]) seats.push(seatAt(boat, x, 0.3, -4 + row * 1.6, row < 3 ? 0 : Math.PI));
-        return { seats, update: (phase) => (swing.rotation.x = Math.sin(phase * 1.2) * 1.05) };
-    },
-    tower(root, ride) {
-        const base = group(root, ride.x, 0, ride.z);
-        cyl(base, 1.1, 1.5, 32, '#e11d48', 0, 16, 0);
-        ball(base, 1.8, '#fde047', 0, 33, 0, { emissive: '#a16207' });
-        const ring = group(base);
-        cyl(ring, 3, 3, 0.7, '#1d4ed8', 0, 0, 0, 24);
-        const seats = [];
-        for (let i = 0; i < 8; i++) {
-            const a = (i / 8) * TAU;
-            box(ring, 0.9, 1.4, 0.3, '#facc15', Math.sin(a) * 2.6, 0.9, Math.cos(a) * 2.6);
-            seats.push(seatAt(ring, Math.sin(a) * 3.2, -0.1, Math.cos(a) * 3.2, a));
-        }
-        return {
-            seats,
-            update(phase) {
-                // Climb slowly, hang, drop, rest.
-                const t = ((phase % 14) + 14) % 14;
-                const h = t < 7 ? t / 7 : t < 9 ? 1 : t < 10.5 ? 1 - ((t - 9) / 1.5) ** 2 : 0;
-                ring.position.y = 1.5 + h * 27;
-            }
-        };
-    },
-    swings(root, ride) {
-        const base = group(root, ride.x, 0, ride.z);
-        cyl(base, 1, 1.6, 13, '#7c3aed', 0, 6.5, 0);
-        const spin = group(base, 0, 13, 0);
-        cyl(spin, 7, 6, 1, '#f59e0b', 0, 0, 0, 24);
-        cyl(spin, 0.2, 7, 2, '#7c3aed', 0, 1.5, 0, 12);
-        const seats = [];
-        const arms = Array.from({ length: 10 }, (_, i) => {
-            const a = (i / 10) * TAU;
-            const pivot = group(spin, Math.sin(a) * 6.4, 0, Math.cos(a) * 6.4);
-            pivot.rotation.y = a;
-            const arm = group(pivot);
-            for (const x of [-0.45, 0.45]) beam(arm, V(x, 0, 0), V(x, -8, 0), 0.05, '#e2e8f0');
-            box(arm, 1.2, 0.25, 0.9, '#06b6d4', 0, -8, 0);
-            seats.push(seatAt(arm, 0, -8.5, 0, Math.PI / 2));
-            return arm;
-        });
-        let last = 0;
-        let lastTime = performance.now();
-        let fling = 0;
-        return {
-            seats,
-            update(phase) {
-                spin.rotation.y = phase * 0.9;
-                // The faster it spins, the further the seats fly out.
-                const now = performance.now();
-                const rate = Math.min(3, Math.abs(phase - last) / Math.max(0.001, (now - lastTime) / 1000));
-                last = phase;
-                lastTime = now;
-                fling += (Math.min(1.1, rate * 0.45) - fling) * 0.03;
-                for (const arm of arms) arm.rotation.x = -fling;
-            }
-        };
-    },
-    teacups(root, ride) {
-        const base = group(root, ride.x, 0, ride.z);
-        cyl(base, 10, 10.3, 0.5, '#0f766e', 0, 0.25, 0, 40);
-        const floor = group(base, 0, 0.5, 0);
-        ball(floor, 1.6, '#f472b6', 0, 1.6, 0);
-        cyl(floor, 0.5, 1.2, 1.2, '#f472b6', 0, 0.6, 0);
-        const seats = [];
-        const colors = ['#f43f5e', '#3b82f6', '#eab308', '#a855f7', '#22c55e', '#f97316'];
-        const cups = Array.from({ length: 6 }, (_, i) => {
-            const a = (i / 6) * TAU;
-            const c = group(floor, Math.cos(a) * 6.5, 0, Math.sin(a) * 6.5);
-            const side = mesh(c, new THREE.CylinderGeometry(2.1, 1.3, 1.8, 24, 1, true), colors[i], 0, 1, 0, { side: THREE.DoubleSide });
-            side.castShadow = false;
-            cyl(c, 1.35, 1.35, 0.2, colors[i], 0, 0.15, 0, 24);
-            mesh(c, new THREE.TorusGeometry(0.6, 0.17, 8, 20), colors[i], 2.2, 1.1, 0);
-            for (const x of [-0.8, 0.8]) seats.push(seatAt(c, x, 0, 0, x < 0 ? Math.PI / 2 : -Math.PI / 2));
-            return c;
-        });
-        return {
-            seats,
-            update(phase) {
-                floor.rotation.y = phase * 0.45;
-                cups.forEach((c, i) => (c.rotation.y = -phase * (1.1 + (i % 3) * 0.4)));
-            }
-        };
-    },
-    bumper(root, ride) {
-        const base = group(root, ride.x, 0, ride.z);
-        box(base, 24, 0.3, 18, '#334155', 0, 0.15, 0);
-        for (const [w, d, x, z] of [[25, 1, 0, -9.5], [25, 1, 0, 9.5], [1, 18, -12.5, 0], [1, 18, 12.5, 0]]) box(base, w, 1, d, '#facc15', x, 0.5, z);
-        for (const x of [-12, 12]) for (const z of [-9, 9]) cyl(base, 0.3, 0.3, 7, '#e2e8f0', x, 3.5, z);
-        box(base, 26, 0.3, 20, '#dc2626', 0, 7, 0, { transparent: true, opacity: 0.45 });
-        const seats = [];
-        const colors = ['#ef4444', '#3b82f6', '#22c55e', '#eab308', '#a855f7', '#f97316', '#06b6d4', '#ec4899'];
-        const cars = colors.map((color) => {
-            const c = group(base);
-            cyl(c, 1.2, 1.35, 0.6, '#111827', 0, 0.6, 0);
-            box(c, 1.6, 0.7, 2, color, 0, 1.1, 0);
-            box(c, 1.6, 0.9, 0.3, color, 0, 1.5, -0.9);
-            beam(c, V(0, 1.2, -1), V(0, 6.8, -1), 0.05, '#94a3b8');
-            seats.push(seatAt(c, 0, 0.6, -0.1));
-            return c;
-        });
-        const at = (i, t) => [Math.sin(t * (0.53 + i * 0.071) + i * 2.4) * 10, Math.sin(t * (0.71 + i * 0.053) + i * 1.7) * 7];
-        return {
-            seats,
-            update(phase) {
-                cars.forEach((c, i) => {
-                    const [x, z] = at(i, phase);
-                    const [nx, nz] = at(i, phase + 0.05);
-                    c.position.set(x, 0, z);
-                    c.rotation.y = Math.atan2(nx - x, nz - z);
-                });
-            }
-        };
-    }
-};
-
-// --- The park itself -------------------------------------------------------
 function scenery(scene) {
-    const ground = mesh(scene, new THREE.PlaneGeometry(600, 600), '#83bf5a');
-    ground.rotation.x = -Math.PI / 2;
-    ground.castShadow = false;
-    const path = (w, d, x, z) => (box(scene, w, 0.06, d, '#e7d3ac', x, 0.03, z).castShadow = false);
-    path(12, 120, 0, 54);
-    path(124, 6, 0, 37);
-    path(116, 5, 0, -14);
-    path(106, 5, 0, -31);
-    path(40, 34, 0, 98);
-    for (const ride of RIDES) path(8, 8, ride.entry.x, ride.entry.z);
+    const park = group(scene);
+    const lawn = add(scene, new THREE.PlaneGeometry(600, 600), mat('#86c255'));
+    lawn.rotation.x = -Math.PI / 2;
+    lawn.receiveShadow = true;
+    lawn.userData.keep = true;
+    const paving = paintedMat('paving', 256, 256, (ctx) => {
+        ctx.fillStyle = '#c99a86';
+        ctx.fillRect(0, 0, 256, 256);
+        for (let y = 0; y < 8; y++) {
+            for (let x = -1; x < 6; x++) {
+                ctx.fillStyle = ['#e9c3ac', '#e2b49d', '#efd0b8'][(x * 7 + y * 3 + 21) % 3];
+                ctx.fillRect(x * 48 + (y % 2) * 24, y * 32, 45, 29);
+            }
+        }
+    });
+    const path = (w, d, x, z, y = 0.03) => {
+        const geometry = new THREE.PlaneGeometry(w, d);
+        const uv = geometry.attributes.uv;
+        for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * w) / 7, (uv.getY(i) * d) / 7);
+        paving.map.wrapS = paving.map.wrapT = THREE.RepeatWrapping;
+        add(park, geometry, paving, x, y, z).rotation.x = -Math.PI / 2;
+    };
+    path(12, 112, 0, 26);
+    path(124, 6, 0, 37, 0.04);
+    path(120, 5, 0, -14, 0.04);
+    path(44, 36, 0, 99, 0.035);
+    for (const ride of RIDES) path(7, 7, ride.entry.x, ride.entry.z, 0.05);
 
-    // Fence, with the gate gap in the south side.
+    // Fence around the park, open at the gate.
     const post = (x, z) => {
-        cyl(scene, 0.2, 0.2, 2.4, '#f8fafc', x, 1.2, z, 6);
-        ball(scene, 0.28, '#f43f5e', x, 2.5, z);
+        cyl(park, 0.2, 0.2, 2.2, C.navy, x, 1.1, z, 6);
+        ball(park, 0.28, C.gold, x, 2.3, z, 6);
     };
     for (let v = -PARK_HALF; v <= PARK_HALF; v += 4) {
         post(v, -PARK_HALF);
@@ -452,147 +247,170 @@ function scenery(scene) {
         post(PARK_HALF, v);
         if (Math.abs(v) > 16) post(v, GATE_Z);
     }
-    for (const y of [0.9, 1.8]) {
-        for (const x of [-PARK_HALF, PARK_HALF]) box(scene, 0.15, 0.15, PARK_HALF * 2, '#f8fafc', x, y, 0);
-        box(scene, PARK_HALF * 2, 0.15, 0.15, '#f8fafc', 0, y, -PARK_HALF);
-        for (const x of [-48, 48]) box(scene, 64, 0.15, 0.15, '#f8fafc', x, y, GATE_Z);
+    for (const y of [0.8, 1.7]) {
+        for (const x of [-PARK_HALF, PARK_HALF]) box(park, 0.12, 0.12, PARK_HALF * 2, C.teal, x, y, 0);
+        box(park, PARK_HALF * 2, 0.12, 0.12, C.teal, 0, y, -PARK_HALF);
+        for (const x of [-48, 48]) box(park, 64, 0.12, 0.12, C.teal, x, y, GATE_Z);
     }
-
-    // The entrance gate, readable from both sides.
-    const gates = [0, Math.PI].map((turn) => {
-        const m = cutout('gate');
-        m.material.side = THREE.FrontSide;
-        m.position.set(0, 0, GATE_Z + (turn ? -0.05 : 0.05));
-        m.rotation.y = turn;
-        scene.add(m);
-        return m;
-    });
-    for (const booth of BOOTHS) {
-        const label = textSprite('🎟️ קופה · חינם', { size: 0.9 });
-        label.position.set(booth.x, 7.6, booth.z);
-        scene.add(label);
-    }
-    for (const stall of STALLS) {
-        box(scene, 4, 1.3, 2.4, '#fff7ed', stall.x, 0.65, stall.z);
-        for (const x of [-1.8, 1.8]) cyl(scene, 0.1, 0.1, 3.6, '#92400e', stall.x + x, 1.8, stall.z - 1, 6);
-        for (let i = 0; i < 6; i++) box(scene, 0.75, 0.25, 3, i % 2 ? '#fff7ed' : '#ef4444', stall.x - 1.9 + i * 0.76, 3.7, stall.z);
-        const label = textSprite('🍿 דוכן', { size: 0.9 });
-        label.position.set(stall.x, 4.9, stall.z);
-        scene.add(label);
-    }
-
-    // Trees and lamps on a fixed pattern, kept off the paths and the rides.
-    const clear = (x, z) =>
-        Math.abs(x) > 9 && Math.abs(z - 37) > 6 && Math.abs(z + 14) > 6 && Math.abs(z + 31) > 5 &&
-        RIDES.every((r) => Math.hypot(x - r.x, z - r.z) > (r.width * 0.65) && Math.hypot(x - r.entry.x, z - r.entry.z) > 8) &&
-        STALLS.every((s) => Math.hypot(x - s.x, z - s.z) > 6);
-    for (let i = 0; i < 420; i++) {
-        const outside = i >= 260;
-        const x = outside ? Math.sin(i * 7.13) * (92 + (i % 45)) : ((i * 61.803) % 154) - 77;
-        const z = outside ? Math.cos(i * 7.13) * (110 + (i % 45)) : ((i * 37.91) % 154) - 77;
-        if (!outside && (i % 2 || !clear(x, z))) continue;
-        if (outside && Math.abs(x) < 45 && z > 0) continue;
+    for (const shop of STALLS) shopHouse(scene, park, shop);
+    for (const ride of RIDES) queueRails(park, ride);
+    const busy = (x, z) =>
+        Math.abs(x) < 10 || Math.abs(z - 37) < 6 || Math.abs(z + 14) < 6 ||
+        RIDES.some((r) => Math.hypot(x - r.x, z - r.z) < r.clear || Math.hypot(x - r.entry.x, z - r.entry.z) < 7) ||
+        STALLS.some((s) => Math.hypot(x - s.building, z - s.z) < 10) ||
+        RIDES.some((r) => Math.abs(z - r.entry.z) < 4 && Math.abs(x - queueSpot(r, 2).x) < 7);
+    const tree = (x, z, i) => {
         const s = 0.8 + (i % 5) * 0.12;
-        cyl(scene, 0.3 * s, 0.4 * s, 2 * s, '#92400e', x, s, z, 6);
-        ball(scene, 1.7 * s, ['#16a34a', '#15803d', '#22c55e', '#f9a8d4'][i % 9 === 0 ? 3 : i % 3], x, 3 * s, z);
-    }
-    for (let z = 8; z <= 72; z += 16) {
-        for (const x of [-6.8, 6.8]) {
-            cyl(scene, 0.12, 0.16, 4, '#334155', x, 2, z, 6);
-            ball(scene, 0.45, '#fef9c3', x, 4.2, z, { emissive: '#fde047' });
+        cyl(park, 0.3 * s, 0.45 * s, 2 * s, C.wood, x, s, z, 6);
+        if (i % 3 === 0) {
+            for (let k = 0; k < 3; k++) add(park, new THREE.ConeGeometry((1.6 - k * 0.35) * s, 2.4 * s, 9), C.leaf2, x, (2.6 + k * 1.4) * s, z);
+        } else {
+            const color = i % 11 === 1 ? C.pink : C.leaf;
+            for (const [dx, dy, r] of [[0, 3, 1.7], [1, 2.6, 1.1], [-1, 2.7, 1.2], [0.2, 4.1, 1]]) ball(park, r * s, color, x + dx * s, dy * s, z, 9);
         }
+    };
+    for (let i = 0; i < 500; i++) {
+        const outside = i >= 340;
+        const x = outside ? Math.sin(i * 7.13) * (90 + (i % 45)) : ((i * 61.803) % 154) - 77;
+        const z = outside ? Math.cos(i * 7.13) * (108 + (i % 45)) : ((i * 37.91) % 154) - 77;
+        if (!outside && (i % 2 || busy(x, z))) continue;
+        if (outside && Math.abs(x) < 45 && z > 0) continue;
+        tree(x, z, i);
     }
-    for (let i = 0; i < 24; i++) {
-        const x = Math.sin(i * 2.7) * 90;
-        const z = Math.cos(i * 1.9) * 90;
-        const cloud = group(scene, x * 1.6, 55 + (i % 4) * 7, z * 1.6);
-        for (let j = 0; j < 4; j++) ball(cloud, 4 - (j % 2), '#ffffff', j * 4 - 6, j % 2, 0, { emissive: '#94a3b8' }).castShadow = false;
+    for (let z = -6; z <= 72; z += 13) for (const x of [-6.8, 6.8]) lamp(park, x, z);
+    for (let z = 2; z <= 68; z += 13) if (Math.abs(z - 52) > 8) for (const x of [-7.4, 7.4]) bush(park, x, z, 1, z % 2 ? C.pink : C.red);
+    for (const s of [-1, 1]) {
+        for (let i = 0; i < 9; i++) bush(park, s * (19 + i * 0.4), 84 + i * 3.6, 1.2, i % 2 ? C.pink : C.white);
+        for (const z of [90, 104]) lamp(park, s * 17, z, 6);
     }
-    return gates;
+    for (let i = 0; i < 20; i++) {
+        const cloud = group(park, Math.sin(i * 2.7) * 150, 60 + (i % 4) * 8, Math.cos(i * 1.9) * 150);
+        for (let j = 0; j < 4; j++) ball(cloud, 4 - (j % 2), mat('#ffffff', true), j * 4 - 6, j % 2, 0, 8);
+    }
+}
+
+// --- Visitors who live their own lives -------------------------------------
+function crowd(scene, count) {
+    const pick = (list) => list[Math.floor(Math.random() * list.length)];
+    return Array.from({ length: count }, (_, i) => {
+        const person = makePerson(LOOK_IDS[i % LOOK_IDS.length]);
+        scene.add(person);
+        const start = pick(Object.keys(WALKWAYS));
+        const state = { from: start, to: start, rest: Math.random() * 3, wave: false, speed: 3.6 + Math.random() * 2.4, side: (i % 5) - 2 };
+        const at = (key) => [WALKWAYS[key][0] + state.side * 0.7, WALKWAYS[key][1] + state.side * 0.5];
+        person.position.set(...[at(start)[0], 0, at(start)[1]]);
+        return (dt, t) => {
+            let moving = false;
+            if (state.rest > 0) state.rest -= dt;
+            else {
+                const [tx, tz] = at(state.to);
+                const dx = tx - person.position.x;
+                const dz = tz - person.position.z;
+                const left = Math.hypot(dx, dz);
+                if (left < 0.4) {
+                    // Arrived: choose a neighbouring spot, avoiding turning straight back.
+                    const next = WALKWAYS[state.to][2].filter((k) => k !== state.from);
+                    const back = state.to;
+                    state.to = pick(next.length ? next : WALKWAYS[state.to][2]);
+                    state.from = back;
+                    if (Math.random() < 0.2) {
+                        state.rest = 1.5 + Math.random() * 3;
+                        state.wave = Math.random() < 0.5;
+                    }
+                } else {
+                    moving = true;
+                    const step = Math.min(left, state.speed * dt);
+                    person.position.x += (dx / left) * step;
+                    person.position.z += (dz / left) * step;
+                    const turn = Math.atan2(dx, dz) - person.rotation.y;
+                    person.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 8);
+                }
+            }
+            person.position.y = heightAt(person.position.x, person.position.z);
+            person.userData.animate(t + i * 0.37, { moving, wave: !moving && state.wave });
+        };
+    });
 }
 
 export function buildPark(canvas) {
+    const touch = window.matchMedia('(pointer: coarse)').matches;
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.shadowMap.enabled = !window.matchMedia('(pointer: coarse)').matches;
-    renderer.shadowMap.autoUpdate = true;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, touch ? 1.5 : 2));
+    renderer.shadowMap.enabled = !touch;
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#a9dbff');
-    scene.fog = new THREE.Fog('#cfe9ff', 160, 360);
-    const camera = new THREE.PerspectiveCamera(65, 1, 0.1, 700);
-    scene.add(new THREE.HemisphereLight('#e0f2fe', '#4d7c0f', 1.5));
-    const sun = new THREE.DirectionalLight('#fff7d6', 1.8);
-    sun.position.set(60, 100, 40);
+    scene.fog = new THREE.Fog('#cfe9ff', 170, 380);
+    const camera = new THREE.PerspectiveCamera(62, 1, 0.3, 700);
+    scene.add(new THREE.HemisphereLight('#fff6e8', '#8a9a6a', 2.1));
+    const sun = new THREE.DirectionalLight('#fff1cf', 1.5);
+    sun.position.set(50, 100, 70);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
-    Object.assign(sun.shadow.camera, { left: -100, right: 100, top: 100, bottom: -100, far: 260 });
+    Object.assign(sun.shadow.camera, { left: -100, right: 100, top: 110, bottom: -110, far: 280 });
     scene.add(sun);
 
-    const gates = scenery(scene);
+    scenery(scene);
+    gate(scene);
 
     const rides = {};
     for (const ride of RIDES) {
-        const model = group(scene);
-        rides[ride.id] = builders[ride.id](model, ride);
-        rides[ride.id].update(0);
-        model.visible = false;
-        const picture = cutout(ride.id);
-        picture.position.set(ride.x, 0.1, ride.z);
-        scene.add(picture);
-        Object.assign(rides[ride.id], { model, picture });
+        const model = group(scene, ride.x, 0, ride.z);
+        const built = builders[ride.id](model);
+        built.update(0, 0);
+        // Visitors already sitting on every third seat.
+        const riders = built.seats
+            .map((seat, index) => ({ seat, index }))
+            .filter(({ index }) => index % 3 === 1)
+            .map(({ seat, index }) => ({ seat, index, person: makePerson(LOOK_IDS[(index + ride.id.length) % LOOK_IDS.length]) }));
+        for (const { seat, person } of riders) {
+            person.userData.sit(true);
+            seat.add(person);
+        }
         const label = textSprite(`${ride.icon} ${ride.name}`, { size: 1 });
-        label.position.set(ride.entry.x, 6, ride.entry.z);
+        label.position.set(ride.entry.x, 7, ride.entry.z);
         scene.add(label);
         // Control panel next to the entry.
-        box(scene, 1, 1.2, 0.5, '#334155', ride.entry.x + 3, 0.6, ride.entry.z);
-        ball(scene, 0.22, '#22c55e', ride.entry.x + 3, 1.35, ride.entry.z, { emissive: '#166534' });
+        box(scene, 1, 1.2, 0.5, C.navy, ride.entry.x + 3, 0.6, ride.entry.z).userData.keep = true;
+        ball(scene, 0.22, mat('#4ade80', true), ride.entry.x + 3, 1.35, ride.entry.z).userData.keep = true;
         const broken = textSprite('🔧 מקולקל!', { size: 1.4, bg: '#b91c1c' });
-        broken.position.set(ride.entry.x, 7.5, ride.entry.z);
+        broken.position.set(ride.entry.x, 8.5, ride.entry.z);
         broken.visible = false;
         scene.add(broken);
-        rides[ride.id].broken = broken;
+        rides[ride.id] = { ...built, broken, riders, line: queueLine(scene, ride, Object.keys(rides).length) };
     }
+    // Only the fixed scenery: people keep their own parts.
+    bake(scene);
 
     const trash = TRASH_SPOTS.map((spot, i) => {
         const g = group(scene, spot.x, 0, spot.z);
-        if (i % 2) cyl(g, 0.22, 0.18, 0.5, '#ef4444', 0, 0.25, 0, 8).rotation.z = 1.4;
-        else mesh(g, new THREE.IcosahedronGeometry(0.35, 0), '#f1f5f9', 0, 0.3, 0);
-        ball(g, 0.12, '#fde047', 0, 1.2, 0, { emissive: '#eab308' });
-        return g;
+        if (i % 2) cyl(g, 0.22, 0.18, 0.5, C.red, 0, 0.25, 0, 8).rotation.z = 1.4;
+        else add(g, new THREE.IcosahedronGeometry(0.35, 0), '#f1f5f9', 0, 0.3, 0);
+        bulb(g, 0, 1.2, 0, 0.14);
+        return bake(g, false);
     });
 
-    // Computer visitors, strolling the avenue and the cross paths.
-    const strollers = Array.from({ length: 14 }, (_, i) => {
-        const person = makePerson(LOOK_IDS[i % LOOK_IDS.length]);
-        scene.add(person);
-        return person;
-    });
-    const staff = [...STALLS.map((s) => [s.x, s.z - 2.4]), [5, GATE_Z - 6]].map(([x, z]) => {
+    const walkers = crowd(scene, touch ? 14 : 22);
+    const staff = [...STALLS.map((s) => [s.building - Math.sign(s.building) * 3.4, s.z]), [5, GATE_Z - 6]].map(([x, z]) => {
         const person = makePerson('worker');
         person.position.set(x, 0, z);
+        person.rotation.y = Math.abs(x) > 10 ? -Math.sign(x) * (Math.PI / 2) : 0;
         scene.add(person);
         return person;
     });
-    const stroll = (t) => {
-        strollers.forEach((p, i) => {
-            const along = Math.sin(t * (0.04 + (i % 4) * 0.008) + i * 1.7);
-            if (i % 2) p.position.set((i % 3) * 2 - 2, 0, 40 + along * 34);
-            else p.position.set(along * 55, 0, 36 + (i % 3));
-            p.userData.walk(t * 0.6, true);
-        });
-    };
-    // Every cut-out turns to the camera; a ride swaps to its model when `live`.
-    const frame = (live) => {
-        for (const person of [...strollers, ...staff]) person.userData.face(camera);
-        for (const gate of gates) size(gate, GATE_WIDTH);
+
+    // `taken` holds "ride:seat" for every human sitting down.
+    const update = (dt, t, taken, speeds) => {
+        for (const walk of walkers) walk(dt, t);
+        staff.forEach((person, i) => person.userData.animate(t + i, { wave: Math.sin(t * 0.4 + i * 2) > 0.7 }));
         for (const ride of RIDES) {
-            const { model, picture } = rides[ride.id];
-            model.visible = live.has(ride.id);
-            picture.rotation.y = yawTo(picture.position, camera);
-            size(picture, ride.width);
-            if (model.visible) picture.visible = false;
+            const near = camera.position.distanceTo(V(ride.x, 0, ride.z)) < (touch ? 70 : 120);
+            rides[ride.id].line(dt, t, speeds(ride.id) > 0, near);
+            rides[ride.id].riders.forEach(({ person, index }, i) => {
+                person.visible = near && !taken.has(`${ride.id}:${index}`);
+                if (person.visible) person.userData.animate(t + i, { excited: Math.sin(t * 0.8 + i * 1.9) > 0.55 });
+            });
         }
     };
 
-    return { renderer, scene, camera, rides, trash, stroll, frame };
+    return { renderer, scene, camera, rides, trash, update };
 }

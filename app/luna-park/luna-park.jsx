@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import {
-    BOOTHS, breakdownAt, changeSpeed, constrain, DEFAULT_RIDE, LOOKS, MENU, nearest, phaseAt, RIDES, ROLES,
-    SPAWN, SPEEDS, STALLS, TRASH_SPOTS, trashVisible
+    BOOTHS, breakdownAt, changeSpeed, constrain, DEFAULT_RIDE, heightAt, LOOKS, MENU, nearest, phaseAt, RIDES, ROLES,
+    SPAWN, SPEEDS, STALLS, TICKET_COINS, TRASH_SPOTS, trashVisible
 } from 'lib/park/world';
 import { buildPark, makePerson } from './scene';
 
@@ -16,7 +16,7 @@ const randomOrder = () => MENU[Math.floor(Math.random() * MENU.length)].id;
 
 function newWorld(name, look, room) {
     return {
-        me: { id: code(12, 'abcdefghijklmnopqrstuvwxyz0123456789'), name, look, role: 'visitor', x: SPAWN.x, z: SPAWN.z, ry: Math.PI, ride: null, seat: 0 },
+        me: { id: code(12, 'abcdefghijklmnopqrstuvwxyz0123456789'), name, look, role: 'visitor', x: SPAWN.x, z: SPAWN.z, ry: Math.PI, ride: null, seat: 0, holding: null },
         room,
         ticket: false,
         coins: 0,
@@ -85,11 +85,11 @@ export function LunaPark() {
             const spot = TRASH_SPOTS.findIndex((s, i) => trashVisible(w.cleaned[i], now()) && Math.hypot(s.x - me.x, s.z - me.z) < 2.5);
             if (spot >= 0) return { type: 'clean', spot, label: '🧹 לנקות (+5)' };
         }
-        if (me.role === 'vendor') {
-            const stall = nearest(STALLS, me.x, me.z, 6);
-            if (stall) return { type: 'vend', label: null };
+        const stall = nearest(STALLS, me.x, me.z, 6);
+        if (stall && (me.role === 'vendor' || me.role === 'visitor')) {
+            return { type: me.role === 'vendor' ? 'vend' : 'shop', stall, label: null };
         }
-        const ride = nearest(RIDES, me.x, me.z, 6, (r) => r.entry);
+        const ride = nearest(RIDES, me.x, me.z, 6, (r) => r.entry) ?? nearest(RIDES, me.x, me.z, 9);
         if (!ride) return null;
         if (ride.id === brokenId) {
             return me.role === 'mechanic'
@@ -106,6 +106,7 @@ export function LunaPark() {
         const { me } = w;
         if (action.type === 'ticket') {
             w.ticket = true;
+            w.coins += TICKET_COINS;
             setToast('קיבלת כרטיס כניסה חינם! השער פתוח 🎉');
         } else if (action.type === 'board') {
             const taken = new Set([...w.friends.values()].filter((f) => f.data.ride === action.ride.id).map((f) => f.data.seat));
@@ -149,6 +150,15 @@ export function LunaPark() {
         } else setToast('זה לא מה שהזמינו 🙃');
     }
 
+    function buy(item) {
+        const w = world.current;
+        if (w.coins < item.price) return setToast('אין מספיק מטבעות. אפשר לעבוד בפארק ולהרוויח 🪙');
+        w.coins -= item.price;
+        w.me.holding = item.id;
+        w.holdingUntil = Date.now() + 30_000;
+        setToast(`בתיאבון! ${item.icon}`);
+    }
+
     function teleport(point) {
         const w = world.current;
         if (!w.ticket) return setToast('קודם קונים כרטיס בקופה');
@@ -171,6 +181,7 @@ export function LunaPark() {
         const avatar = makePerson(w.me.look);
         scene.add(avatar);
         w.scene = scene;
+        w.renderer = renderer;
 
         const resize = () => {
             renderer.setSize(window.innerWidth, window.innerHeight);
@@ -201,7 +212,7 @@ export function LunaPark() {
             last = time;
             const serverNow = Date.now() + w.clock;
             const { me, keys } = w;
-            for (const ride of RIDES) park.rides[ride.id].update(phaseAt(w.rides[ride.id], serverNow) % 100000);
+            for (const ride of RIDES) park.rides[ride.id].update(phaseAt(w.rides[ride.id], serverNow) % 100000, time / 1000);
 
             const broken = breakdownAt(w.room || 'SOLOX', serverNow, w.startedAt);
             for (const ride of RIDES) {
@@ -215,15 +226,6 @@ export function LunaPark() {
                 }
             }
             park.trash.forEach((t, i) => (t.visible = trashVisible(w.cleaned[i], serverNow)));
-            park.stroll(time / 1000);
-
-            // Rides with someone on them, or being operated, show the moving model.
-            const live = new Set([me.ride, ...[...w.friends.values()].map((f) => f.data.ride)].filter(Boolean));
-            if (me.role === 'operator' && w.ticket) {
-                const operated = nearest(RIDES, me.x, me.z, 9, (r) => r.entry);
-                if (operated) live.add(operated.id);
-            }
-
             // Walking, relative to where the camera looks.
             let moving = false;
             if (!me.ride) {
@@ -246,58 +248,65 @@ export function LunaPark() {
                 }
             }
 
+            const clock = time / 1000;
+            if (me.holding && Date.now() > w.holdingUntil) me.holding = null;
+            avatar.userData.hold(me.holding);
+            avatar.userData.setLook(lookOf(me));
+            avatar.userData.sit(Boolean(me.ride));
             if (me.ride) {
                 seatPose(me.ride, me.seat);
                 avatar.position.copy(seatPos);
                 avatar.quaternion.copy(seatQuat);
             } else {
-                avatar.position.set(me.x, 0, me.z);
+                avatar.position.set(me.x, heightAt(me.x, me.z), me.z);
                 avatar.rotation.set(0, me.ry, 0);
             }
-            avatar.userData.setLook(lookOf(me));
-            avatar.userData.walk(time / 1000, moving);
+            avatar.userData.animate(clock, { moving, excited: Boolean(me.ride) && keys.has('f') });
             avatar.visible = !(me.ride && w.firstPerson);
 
             if (me.ride && w.firstPerson) {
                 // Eyes of the rider; the camera looks down -z, seats face +z.
-                camera.position.copy(eye.set(0, 2.3, 0.1).applyQuaternion(seatQuat).add(seatPos));
+                camera.position.copy(eye.set(0, 2.05, 0.75).applyQuaternion(seatQuat).add(seatPos));
                 camera.quaternion.copy(seatQuat).multiply(flip);
                 camera.rotateY(w.yaw);
                 camera.rotateX(-w.pitch);
             } else {
-                const distance = me.ride ? 16 : 11;
-                target.copy(avatar.position).y += 2.4;
+                // Under a roof the camera stays close, so the roof is not in the way.
+                const covered = ['bumper', 'carousel', 'teacups'].includes(me.ride);
+                const distance = me.ride ? (covered ? 7 : 17) : 13;
+                const pitch = covered ? Math.max(-0.1, Math.min(0.18, w.pitch)) : w.pitch;
+                target.copy(avatar.position).y += ['bumper', 'carousel', 'teacups'].includes(me.ride) ? 1.6 : 3;
                 camera.position.set(
-                    target.x + Math.sin(w.yaw) * Math.cos(w.pitch) * distance,
-                    Math.max(1, target.y + Math.sin(w.pitch) * distance),
-                    target.z + Math.cos(w.yaw) * Math.cos(w.pitch) * distance
+                    target.x + Math.sin(w.yaw) * Math.cos(pitch) * distance,
+                    Math.max(1, target.y + Math.sin(pitch) * distance),
+                    target.z + Math.cos(w.yaw) * Math.cos(pitch) * distance
                 );
                 camera.lookAt(target);
             }
 
+            const taken = new Set(me.ride ? [`${me.ride}:${me.seat}`] : []);
             for (const friend of w.friends.values()) {
                 const { data, model } = friend;
+                let walking = false;
+                model.userData.setLook(lookOf(data));
+                model.userData.sit(Boolean(data.ride));
+                model.userData.hold(data.holding);
                 if (data.ride) {
+                    taken.add(`${data.ride}:${data.seat}`);
                     seatPose(data.ride, data.seat);
                     model.position.copy(seatPos);
                     model.quaternion.copy(seatQuat);
-                    model.userData.walk(0, false);
                 } else {
                     const gap = Math.hypot(data.x - model.position.x, data.z - model.position.z);
                     if (gap > 15) model.position.set(data.x, 0, data.z);
                     else model.position.lerp(target.set(data.x, 0, data.z), Math.min(1, dt * 5));
-                    model.position.y = 0;
+                    model.position.y = heightAt(model.position.x, model.position.z);
                     model.rotation.set(0, data.ry, 0);
-                    model.userData.walk(time / 1000, gap > 0.3);
+                    walking = gap > 0.3;
                 }
+                model.userData.animate(clock, { moving: walking });
             }
-
-            avatar.userData.face(camera);
-            for (const friend of w.friends.values()) {
-                friend.model.userData.setLook(lookOf(friend.data));
-                friend.model.userData.face(camera);
-            }
-            park.frame(live);
+            park.update(dt, clock, taken, (id) => (w.rides[id] ?? DEFAULT_RIDE).speed);
             renderer.render(scene, camera);
 
             if (time - hudAt > 150) {
@@ -312,6 +321,7 @@ export function LunaPark() {
                     coins: w.coins,
                     riding: me.ride,
                     order: w.order,
+                    speeds: Object.fromEntries(RIDES.map((r) => [r.id, (w.rides[r.id] ?? DEFAULT_RIDE).speed])),
                     control: controlId ? { id: controlId, speed: (w.rides[controlId] ?? DEFAULT_RIDE).speed } : null,
                     broken: broken && broken.window !== w.fixed ? broken.ride : null,
                     friends: [...w.friends.values()].map((f) => f.data.name)
@@ -415,7 +425,7 @@ export function LunaPark() {
             <main className="flex min-h-[100dvh] items-center justify-center bg-[url(/luna-park/entrance.webp)] bg-cover bg-center p-4">
                 <div className="w-full max-w-md space-y-4 rounded-3xl bg-slate-900/85 p-6 text-center shadow-2xl">
                     <h1 className="text-4xl font-black text-yellow-300">🎡 לונה פארק 🎢</h1>
-                    <p className="text-sm text-slate-300">10 מתקנים, רכבת הרים, 5 תפקידים, ועד 8 שחקנים בפארק אחד.</p>
+                    <p className="text-sm text-slate-300">10 מתקנים, חנויות, 5 תפקידים, ועד 8 שחקנים בפארק אחד.</p>
                     <input value={name} onChange={(e) => setName(e.target.value)} maxLength={16} placeholder="איך קוראים לך?" className="w-full rounded-xl bg-white px-4 py-3 text-center text-slate-900" />
                     <div className="grid grid-cols-4 gap-2">
                         {LOOKS.map((l) => (
@@ -478,6 +488,7 @@ export function LunaPark() {
                     <span className={chip}>🪙 {hud?.coins ?? 0}</span>
                     <button type="button" className={chip} onClick={() => setPanel(panel === 'jobs' ? null : 'jobs')}>{role?.icon} {role?.name} ▾</button>
                     <button type="button" className={chip} onClick={() => setPanel(panel === 'map' ? null : 'map')}>🗺️ מפה</button>
+                    {hud?.role === 'operator' && hud.ticket && <button type="button" className={`${chip} !bg-yellow-400 text-slate-900`} onClick={() => setPanel(panel === 'control' ? null : 'control')}>🎛️ חדר בקרה</button>}
                     {session.room && <button type="button" className={chip} onClick={share}>👥 {(hud?.friends.length ?? 0) + 1} · חדר {session.room} 🔗</button>}
                     {hud?.riding && <button type="button" className={chip} onClick={() => (world.current.firstPerson = !world.current.firstPerson)}>🎥 מצלמה</button>}
                 </div>
@@ -490,7 +501,7 @@ export function LunaPark() {
                 {hud && !hud.ticket && <div className={chip}>התקרבו לקופה וקנו כרטיס 🎟️</div>}
                 {hud?.broken && hud.role === 'mechanic' && <div className={chip}>🔧 תקלה ב{rideById(hud.broken).name}</div>}
                 {hud?.role === 'cleaner' && hud.ticket && <div className={chip}>🧹 חפשו את הנקודות הצהובות בשבילים</div>}
-                {hud?.role === 'vendor' && hud.action?.type !== 'vend' && hud.ticket && <div className={chip}>🍿 לכו לאחד הדוכנים בשדרה</div>}
+                {hud?.role === 'vendor' && hud.action?.type !== 'vend' && hud.ticket && <div className={chip}>🍔 לכו לחנות ההמבורגרים או לבית הקפה</div>}
                 {hud?.role === 'operator' && !hud.control && hud.ticket && <div className={chip}>🎛️ גשו למתקן כדי לשלוט בו</div>}
             </div>
 
@@ -505,10 +516,23 @@ export function LunaPark() {
                         </div>
                     </div>
                 )}
+                {hud?.action?.type === 'shop' && (
+                    <div className="pointer-events-auto rounded-2xl bg-slate-900/90 p-3 text-center">
+                        <div className="mb-2 font-bold">{hud.action.stall.icon} {hud.action.stall.name}</div>
+                        <div className="flex justify-center gap-2">
+                            {hud.action.stall.items.map((id) => MENU.find((m) => m.id === id)).map((m) => (
+                                <button key={m.id} type="button" onClick={() => buy(m)} className="rounded-xl bg-slate-700 px-4 py-2">
+                                    <span className="block text-3xl">{m.icon}</span>
+                                    <span className="block text-xs">{m.name} · {m.price}🪙</span>
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                )}
                 {hud?.action?.type === 'vend' && (
                     <div className="pointer-events-auto rounded-2xl bg-slate-900/90 p-3 text-center">
                         <div className="mb-2 font-bold">לקוח מבקש: {MENU.find((m) => m.id === hud.order).name}</div>
-                        <div className="flex justify-center gap-2">
+                        <div className="flex flex-wrap justify-center gap-2">
                             {MENU.map((m) => (
                                 <button key={m.id} type="button" aria-label={m.name} onClick={() => serve(m.id)} className="rounded-xl bg-slate-700 px-4 py-2 text-3xl">{m.icon}</button>
                             ))}
@@ -535,9 +559,20 @@ export function LunaPark() {
             {panel && (
                 <div className="absolute inset-0 flex items-center justify-center bg-black/60 p-4" onClick={() => setPanel(null)}>
                     <div className="max-h-full w-full max-w-md overflow-y-auto rounded-2xl bg-slate-900 p-4" onClick={(e) => e.stopPropagation()}>
-                        <h2 className="mb-3 text-xl font-bold">{panel === 'map' ? '🗺️ מפת הפארק: לאן קופצים?' : '💼 במה תרצו לעבוד?'}</h2>
+                        <h2 className="mb-3 text-xl font-bold">{panel === 'map' ? '🗺️ מפת הפארק: לאן קופצים?' : panel === 'control' ? '🎛️ חדר בקרה: כל המתקנים' : '💼 במה תרצו לעבוד?'}</h2>
                         <div className="grid gap-2">
-                            {panel === 'map'
+                            {panel === 'control'
+                                ? RIDES.map((r) => (
+                                      <div key={r.id} className="rounded-xl bg-slate-800 p-2">
+                                          <div className="mb-1 font-bold">{r.icon} {r.name}</div>
+                                          <div className="flex gap-1">
+                                              {SPEEDS.map((s) => (
+                                                  <button key={s.value} type="button" aria-label={`${r.name} ${s.label}`} aria-pressed={hud?.speeds?.[r.id] === s.value} onClick={() => setSpeed(r.id, s.value)} className={`flex-1 rounded-lg py-2 text-xs font-bold ${hud?.speeds?.[r.id] === s.value ? 'bg-yellow-400 text-slate-900' : 'bg-slate-700'}`}>{s.label}</button>
+                                              ))}
+                                          </div>
+                                      </div>
+                                  ))
+                                : panel === 'map'
                                 ? RIDES.map((r) => (
                                       <button key={r.id} type="button" onClick={() => teleport(r.entry)} className="rounded-xl bg-slate-700 p-3 text-right font-bold">{r.icon} {r.name}{hud?.broken === r.id ? ' 🔧' : ''}</button>
                                   ))
