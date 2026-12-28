@@ -22,10 +22,10 @@ export function House() {
     );
 }
 
-export function Avatar({ name, size = 64 }) {
+export function Avatar({ name, avatar, size = 64 }) {
     return (
         <span className="hb-avatar" style={{ width: size, height: size, fontSize: size * 0.45 }} aria-hidden="true">
-            {[...name][0]}
+            {avatar ?? [...name][0]}
         </span>
     );
 }

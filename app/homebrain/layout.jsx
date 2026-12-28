@@ -1,8 +1,10 @@
 import './homebrain.css';
 
 export const metadata = {
-    title: { absolute: 'HomeBrain' },
-    description: 'המוח של הבית: משימות ותזכורות לכל המשפחה.'
+    title: { absolute: 'צוות בית' },
+    manifest: '/homebrain.webmanifest',
+    icons: { apple: '/images/homebrain-icon.png' },
+    description: 'משימות, נקודות וקניות לכל המשפחה.'
 };
 
 export const viewport = { colorScheme: 'only light' };

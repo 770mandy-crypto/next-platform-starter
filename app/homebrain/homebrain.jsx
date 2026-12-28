@@ -3,7 +3,12 @@
 import QRCode from 'qrcode';
 import { useCallback, useEffect, useState } from 'react';
 import { Avatar, House, Icon } from './art';
-import { Gear, Shopping } from './lists';
+import { Shopping } from './lists';
+import Notifications from './notifications';
+import Requests from './requests';
+import { AvatarPicker, Birthday, Celebrate, Level } from './kid';
+import { BirthdayField, VoiceRecorder, WeeklySummary } from './parent';
+import { VoiceMessages } from './voice';
 
 const KEY = 'homebrain-session';
 // The demo lives only in this tab, beside the real session and never over it.
@@ -100,7 +105,7 @@ export default function HomeBrain() {
         <main className="hb-phone">
             <header className="hb-top">
                 <h1>
-                    Home<span>Brain</span>
+                    צוות <span>בית</span>
                 </h1>
             </header>
             {demo && (
@@ -135,15 +140,31 @@ export default function HomeBrain() {
             )}
             {view && view.me.role !== 'pending' && (
                 <>
-                    {current === 'home' && <Tasks view={view} send={send} busy={busy} />}
+                    {!demo && <Notifications session={session} send={send} />}
+                    {current === 'home' && (
+                        <>
+                            <Birthday view={view} />
+                            <Tasks view={view} send={send} busy={busy} />
+                            <VoiceMessages view={view} session={session} />
+                            {view.me.role === 'admin' && (
+                                <>
+                                    <VoiceRecorder view={view} send={send} busy={busy} />
+                                    <WeeklySummary view={view} />
+                                </>
+                            )}
+                            <Requests view={view} send={send} busy={busy} />
+                        </>
+                    )}
                     {current === 'family' && <Family view={view} send={send} busy={busy} leave={demo ? null : () => keep(null)} />}
-                    {current === 'shopping' && <Shopping view={view} send={send} busy={busy} />}
-                    {current === 'gear' && <Gear view={view} send={send} busy={busy} />}
+                    {current === 'shopping' && (
+                        <>
+                            <Shopping view={view} send={send} busy={busy} />
+                        </>
+                    )}
                     <nav className="hb-nav">
                         {[
                             ['home', 'בית'],
                             ['shopping', 'קניות'],
-                            ['gear', 'תיק'],
                             ['family', 'משפחה']
                         ].map(([id, label]) => (
                             <button key={id} aria-current={current === id} onClick={() => setTab(id)}>
@@ -210,14 +231,32 @@ function Welcome({ send, busy }) {
 function Tasks({ view, send, busy }) {
     const { me, members, tasks } = view;
     const admin = me.role === 'admin';
+    const self = members.find((member) => member.id === me.id);
     const nameOf = (id) => members.find((member) => member.id === id)?.name;
 
     return (
         <section>
             <div className="hb-hello">
-                <Avatar name={me.name} size={84} />
-                <h2>שלום {me.name}</h2>
+                <Avatar name={me.name} avatar={self.avatar} size={84} />
+                <div>
+                    <h2>שלום {me.name}</h2>
+                    {!admin && <Level points={self.points} />}
+                </div>
             </div>
+            {!admin && (
+                <>
+                    <Celebrate key={me.id} points={self.points} />
+                    <AvatarPicker current={self.avatar} send={send} busy={busy} />
+                </>
+            )}
+            {admin &&
+                members
+                    .filter((m) => m.role === 'child')
+                    .map((m) => (
+                        <p key={m.id} className="hb-points">
+                            ⭐ {m.name}: {m.points} נקודות
+                        </p>
+                    ))}
             {tasks.length === 0 && <p className="hb-note">אין משימות כרגע 🎉</p>}
             <ul className="hb-tasks">
                 {tasks.map((task) => (
@@ -314,12 +353,13 @@ function Family({ view, send, busy, leave }) {
                     {members.map((member) => (
                         <li key={member.id}>
                             <div className="hb-member">
-                                <Avatar name={member.name} size={52} />
+                                <Avatar name={member.name} avatar={member.avatar} size={52} />
                                 <span>
                                     <strong>{member.name}</strong>
                                     <small>{ROLES[member.role]}</small>
                                 </span>
                             </div>
+                            {admin && member.role === 'child' && <BirthdayField member={member} send={send} />}
                             {admin && member.role === 'pending' && (
                                 <button className="hb-primary" disabled={busy} onClick={() => send({ action: 'approve', memberId: member.id, role: 'child' })}>
                                     אישור כילד
