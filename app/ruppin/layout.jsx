@@ -1,6 +1,6 @@
 export const metadata = {
     title: 'הקמפוס של רופין',
-    description: 'עולם תלת־ממדי פתוח שמסתובבים בו ברגל, בהשראת תיכון רופין.'
+    description: 'עולם תלת־ממדי פתוח שמסתובבים בו ברגל, בקמפוס רופין בעמק חפר.'
 };
 
 export default function RuppinLayout({ children }) {

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { BUILDINGS, DRAFT, GROUNDS, HALF, SPAWN } from 'lib/ruppin/campus';
+import { BUILDINGS, GROUNDS, HALF_X, HALF_Z, ROADS, SPAWN } from 'lib/ruppin/campus';
 import { blocked, step } from 'lib/ruppin/walk';
 import { buildCampus, buildCharacter } from './scene';
 
@@ -10,17 +10,32 @@ const STICK_RANGE = 50;
 
 function drawMap(canvas, player) {
     const ctx = canvas.getContext('2d');
-    const scale = canvas.width / (HALF * 2);
+    const scale = canvas.width / (HALF_X * 2);
     const rect = (r, color) => {
         ctx.fillStyle = color;
-        ctx.fillRect((r.x - r.w / 2 + HALF) * scale, (r.z - r.d / 2 + HALF) * scale, r.w * scale, r.d * scale);
+        ctx.fillRect((r.x - r.w / 2 + HALF_X) * scale, (r.z - r.d / 2 + HALF_Z) * scale, r.w * scale, r.d * scale);
     };
     ctx.fillStyle = '#7caf5a';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     GROUNDS.forEach((g) => rect(g, g.color));
-    BUILDINGS.forEach((b) => rect(b, b.roof));
+    const at = ([x, z]) => [(x + HALF_X) * scale, (z + HALF_Z) * scale];
+    const path = (points) => {
+        ctx.beginPath();
+        points.forEach((p, i) => ctx[i ? 'lineTo' : 'moveTo'](...at(p)));
+    };
+    ctx.strokeStyle = '#77736c';
+    ROADS.forEach((r) => {
+        ctx.lineWidth = Math.max(1, r.width * scale);
+        path(r.points);
+        ctx.stroke();
+    });
+    BUILDINGS.forEach((b) => {
+        ctx.fillStyle = b.roof;
+        path(b.points);
+        ctx.fill();
+    });
     ctx.save();
-    ctx.translate((player.x + HALF) * scale, (player.z + HALF) * scale);
+    ctx.translate(...at([player.x, player.z]));
     ctx.rotate(-player.heading);
     ctx.fillStyle = '#1d4ed8';
     ctx.strokeStyle = '#fff';
@@ -56,7 +71,7 @@ export function CampusWorld() {
         const scene = buildCampus();
         const { group, limbs } = buildCharacter();
         scene.add(group);
-        const camera = new THREE.PerspectiveCamera(65, 1, 0.1, 400);
+        const camera = new THREE.PerspectiveCamera(65, 1, 0.3, 800);
         const resize = () => {
             renderer.setSize(window.innerWidth, window.innerHeight);
             camera.aspect = window.innerWidth / window.innerHeight;
@@ -168,13 +183,14 @@ export function CampusWorld() {
         <main className="fixed inset-0 touch-none overflow-hidden select-none">
             <div ref={hostRef} className="absolute inset-0" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} />
             {failed && <p className="absolute inset-x-4 top-1/2 text-center text-lg text-slate-900">הדפדפן לא מצליח להציג תלת־ממד. נסו דפדפן אחר.</p>}
-            <div className="pointer-events-none absolute top-3 right-3 max-w-[60vw] rounded-xl bg-slate-900/75 p-3 text-sm">
+            <div className="pointer-events-none absolute top-3 right-3 max-w-[52vw] rounded-xl bg-slate-900/75 p-2 text-xs sm:p-3 sm:text-sm">
                 <h1 className="text-base font-bold">הקמפוס של רופין</h1>
-                <p>מחשב: WASD או חצים, Shift לריצה, גרירה להסתכל</p>
+                <p className="hidden sm:block">מחשב: WASD או חצים, Shift לריצה, גרירה להסתכל</p>
                 <p>טלפון: צד שמאל הולך, צד ימין מסתכל</p>
-                {DRAFT && <p className="mt-1 text-amber-300">טיוטה: המבנים עדיין לא לפי בית הספר האמיתי</p>}
+                <p className="mt-1 hidden text-amber-300 sm:block">מבנה לפי המפה. צבעים, גבהים ועצים משוערים</p>
+                <p className="text-[10px] text-slate-300 sm:text-xs">מפה: © OpenStreetMap · תצלום ייחוס: Esri</p>
             </div>
-            <canvas ref={mapRef} width="200" height="200" dir="ltr" className="pointer-events-none absolute top-3 left-3 h-28 w-28 rounded-xl border-2 border-white/80 sm:h-44 sm:w-44" />
+            <canvas ref={mapRef} width="256" height="216" dir="ltr" className="pointer-events-none absolute top-3 left-3 w-32 rounded-xl border-2 border-white/80 sm:w-64" />
             {stick && (
                 <div className="pointer-events-none fixed h-24 w-24 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white/70" style={{ left: stick.x, top: stick.y }}>
                     <span className="absolute top-1/2 left-1/2 h-10 w-10 rounded-full bg-white/80" style={{ transform: `translate(calc(-50% + ${stick.dx}px), calc(-50% + ${stick.dy}px))` }} />
