@@ -1,7 +1,7 @@
 // The five characters from the artwork, built as jointed 3D puppets that walk,
 // wave and sit.
 import * as THREE from 'three';
-import { add, bake, ball, box, C, capsule, cyl, group, mat, paintedMat, star, TAU, textSprite, torus } from './kit';
+import { add, bake, ball, beam, box, C, capsule, cyl, group, mat, paintedMat, star, TAU, textSprite, torus, V } from './kit';
 
 export const HIP = 1.55;
 
@@ -99,20 +99,32 @@ function shirt(look) {
 
 function head(parent, look, spec) {
     const h = group(parent, 0, 1.72, 0);
+    h.scale.setScalar(0.9);
     const skin = spec.skin;
-    ball(h, 0.66, skin, 0, 0.45, 0, 20).scale.set(1, 1.02, 0.95);
+    const brow = spec.hair === '#e8e6e3' ? '#d6d3d0' : spec.hair;
+    const iris = look === 'grandpa' ? '#4a6f8a' : '#5a3216';
+    ball(h, 0.62, skin, 0, 0.47, 0, 32).scale.set(0.98, 1.05, 0.95);
+    ball(h, 0.34, skin, 0, 0.18, 0.2, 20).scale.set(1.15, 0.8, 1);
     for (const s of [-1, 1]) {
-        ball(h, 0.15, skin, s * 0.64, 0.42, 0);
-        ball(h, 0.15, '#ffffff', s * 0.23, 0.52, 0.55).scale.set(1, 1.15, 0.6);
-        ball(h, 0.085, '#3a2012', s * 0.22, 0.52, 0.63);
-        ball(h, 0.028, mat('#ffffff', true), s * 0.2, 0.56, 0.71);
-        box(h, 0.24, 0.055, 0.06, spec.hair === '#e8e6e3' ? '#d6d3d0' : spec.hair, s * 0.23, 0.75, 0.59).rotation.z = -s * 0.12;
-        ball(h, 0.1, '#e9806a', s * 0.38, 0.32, 0.5).scale.set(1, 0.6, 0.35);
+        ball(h, 0.14, skin, s * 0.6, 0.43, 0, 14).scale.set(0.55, 1, 0.8);
+        ball(h, 0.075, '#c98d6a', s * 0.65, 0.43, 0.02, 8).scale.set(0.4, 1, 0.7);
+        ball(h, 0.125, '#fdfaf5', s * 0.215, 0.53, 0.5, 18).scale.set(1.1, 0.95, 0.7);
+        ball(h, 0.072, iris, s * 0.21, 0.525, 0.575, 14).scale.z = 0.55;
+        ball(h, 0.037, '#140c08', s * 0.208, 0.525, 0.612, 10).scale.z = 0.5;
+        ball(h, 0.018, mat('#ffffff', true), s * 0.19, 0.555, 0.632, 6);
+        torus(h, 0.135, 0.022, '#3a2012', s * 0.215, 0.535, 0.565, 16, Math.PI * 0.82).rotation.z = Math.PI * 0.09;
+        torus(h, 0.17, 0.028, brow, s * 0.23, 0.6, 0.56, 14, Math.PI * 0.62).rotation.z = Math.PI * 0.19;
+        ball(h, 0.045, skin, s * 0.075, 0.33, 0.585, 10);
+        ball(h, 0.09, '#dd8a72', s * 0.36, 0.34, 0.47, 12).scale.set(1, 0.6, 0.25);
     }
-    ball(h, 0.11, skin, 0, 0.36, 0.64);
-    torus(h, 0.17, 0.035, '#8a2c25', 0, 0.23, 0.58, 14, Math.PI).rotation.z = Math.PI;
-    box(h, 0.24, 0.07, 0.05, '#ffffff', 0, 0.18, 0.59);
-    const tuft = (x, y, z, r, c = spec.hair) => ball(h, r, c, x, y, z, 8);
+    beam(h, V(0, 0.54, 0.57), V(0, 0.37, 0.66), 0.042, skin, 10);
+    ball(h, 0.07, skin, 0, 0.35, 0.645, 14);
+    torus(h, 0.14, 0.026, '#a84a43', 0, 0.245, 0.555, 18, Math.PI * 0.8).rotation.z = Math.PI * 1.1;
+    torus(h, 0.13, 0.034, '#c2635a', 0, 0.215, 0.545, 18, Math.PI * 0.7).rotation.z = Math.PI * 1.15;
+    box(h, 0.17, 0.035, 0.03, '#ffffff', 0, 0.2, 0.555);
+    const tuft = (x, y, z, r, c = spec.hair) => ball(h, r, c, x, y, z, 10);
+    // Separate curls break up the outline of the hair.
+    const curl = (x, y, z, r, i, c = spec.hair) => torus(h, r, r * 0.36, c, x, y, z, 10, Math.PI * 1.6).rotation.set(i * 1.7, i * 2.9, i);
     // A cap of hair over the top and back of the head.
     add(h, new THREE.SphereGeometry(0.7, 18, 10, 0, TAU, 0, Math.PI * 0.42), spec.hair, 0, 0.47, -0.04).rotation.x = -0.35;
     ball(h, 0.6, spec.hair, 0, 0.42, -0.18);
@@ -121,7 +133,11 @@ function head(parent, look, spec) {
         for (let i = 0; i < 46; i++) {
             const a = i * 2.4;
             const up = 0.35 + (i % 7) * 0.12;
-            tuft(Math.sin(a) * Math.cos(up) * 0.66, 0.55 + Math.sin(up) * 0.62, Math.cos(a) * Math.cos(up) * 0.62 - 0.08, 0.17 + (i % 3) * 0.03);
+            const x = Math.sin(a) * Math.cos(up) * 0.66;
+            const y = 0.57 + Math.sin(up) * 0.62;
+            const z = Math.cos(a) * Math.cos(up) * 0.6 - 0.1;
+            tuft(x, y, z, 0.13 + (i % 3) * 0.025);
+            curl(x * 1.14, y + 0.07, z * 1.08, 0.11, i);
         }
     } else if (look === 'girl') {
         for (const s of [-1, 1]) {
@@ -136,7 +152,8 @@ function head(parent, look, spec) {
         for (let i = 0; i < 44; i++) {
             const a = i * 2.4;
             const t = (i % 9) / 8 - 0.5;
-            tuft(Math.sin(a) * 0.45, 1.35 + t * 0.6, -0.4 + Math.cos(a) * 0.4, 0.2);
+            tuft(Math.sin(a) * 0.45, 1.35 + t * 0.6, -0.4 + Math.cos(a) * 0.4, 0.17);
+            curl(Math.sin(a) * 0.6, 1.35 + t * 0.75, -0.4 + Math.cos(a) * 0.52, 0.11, i);
         }
         for (const s of [-1, 1]) {
             const loop = ball(h, 0.3, C.coral, s * 0.3, 1.14, 0.22);
@@ -241,10 +258,14 @@ function build(look) {
 
     const legs = [-1, 1].map((s) => {
         const thigh = group(hips, s * 0.25 * wide, -0.1, 0);
-        capsule(thigh, 0.22 * wide, 0.45, spec.pants, 0, -0.33, 0);
+        cyl(thigh, 0.235 * wide, 0.175 * wide, 0.74, spec.pants, 0, -0.35, 0, 16);
+        box(thigh, 0.12, 0.3, 0.27, spec.pants, s * 0.19 * wide, -0.4, 0);
+        star(thigh, 0.085, s * 0.26 * wide, -0.4, 0).rotation.y = Math.PI / 2;
         box(thigh, 0.05, 0.6, 0.12, spec.stripe, s * 0.23 * wide, -0.34, 0);
         const shin = group(thigh, 0, -0.72, 0);
-        capsule(shin, look === 'grandpa' ? 0.16 : 0.19, 0.42, spec.shin, 0, -0.27, 0);
+        cyl(shin, look === 'grandpa' ? 0.165 : 0.18, look === 'grandpa' ? 0.11 : 0.15, 0.62, spec.shin, 0, -0.3, 0, 16);
+        if (look !== 'grandpa') torus(shin, 0.16, 0.045, look === 'girl' ? '#8fa7c6' : spec.shin, 0, -0.5, 0, 18).rotation.x = Math.PI / 2;
+        for (let k = 0; k < 3; k++) box(shin, 0.22, 0.025, 0.035, C.white, 0, -0.45 - k * 0.022, 0.2 + k * 0.08);
         if (look === 'grandpa') {
             cyl(shin, 0.18, 0.17, 0.26, C.white, 0, -0.45, 0);
             cyl(shin, 0.19, 0.19, 0.06, C.red, 0, -0.38, 0);
@@ -271,18 +292,23 @@ function build(look) {
     const arms = [-1, 1].map((s) => {
         const upper = group(body, s * 0.62 * wide, 1.22, 0);
         ball(upper, 0.2, spec.sleeve, 0, 0, 0);
-        capsule(upper, 0.17 * wide, 0.42, spec.sleeve, 0, -0.3, 0);
+        cyl(upper, 0.18 * wide, 0.14 * wide, 0.62, spec.sleeve, 0, -0.31, 0, 16);
+        ball(upper, 0.14 * wide, spec.sleeve, 0, -0.62, 0, 14);
+        torus(upper, 0.155 * wide, 0.028, spec.top, 0, -0.52, 0, 16).rotation.x = Math.PI / 2;
         if (look === 'boy') box(upper, 0.06, 0.55, 0.14, C.red, s * 0.16, -0.3, 0);
         const fore = group(upper, 0, -0.62, 0);
-        capsule(fore, 0.14 * wide, 0.36, spec.forearm, 0, -0.26, 0);
+        cyl(fore, 0.13 * wide, 0.085 * wide, 0.56, spec.forearm, 0, -0.28, 0, 16);
+        torus(fore, 0.095 * wide, 0.03, spec.forearm, 0, -0.52, 0, 14).rotation.x = Math.PI / 2;
         const hand = group(fore, 0, -0.62, 0);
-        ball(hand, 0.16, spec.skin, 0, 0, 0);
+        ball(hand, 0.13, spec.skin, 0, 0.02, 0, 14).scale.set(0.8, 1.1, 1);
+        for (let k = 0; k < 4; k++) capsule(hand, 0.031, 0.13, spec.skin, 0, -0.16 + Math.abs(k - 1.5) * 0.012, -0.09 + k * 0.062);
+        capsule(hand, 0.038, 0.09, spec.skin, -s * 0.09, -0.02, 0.1).rotation.x = -0.6;
         return { upper, fore, hand, s };
     });
 
     const headGroup = head(body, look, spec);
     accessories(look, { body, hips, leftHand: arms[0].hand, rightHand: arms[1].hand, leftForearm: arms[0].fore });
-    bake(rig);
+    bake(rig, true, true);
     return { rig, hips, body, head: headGroup, legs, arms };
 }
 
@@ -312,10 +338,16 @@ export function snack(id) {
     return bake(g, false);
 }
 
+const disc = new THREE.CircleGeometry(0.85, 20);
+const shade = new THREE.MeshBasicMaterial({ color: '#2a1d14', transparent: true, opacity: 0.22, depthWrite: false });
+
 // A character standing on its feet at the group's origin, facing +z.
 export function makePerson(look, name) {
     const g = new THREE.Group();
     const holder = group(g);
+    const contact = add(g, disc, shade, 0, 0.06, 0);
+    contact.rotation.x = -Math.PI / 2;
+    contact.userData.keep = true;
     const templates = {};
     let parts = null;
     let current = null;
@@ -384,7 +416,10 @@ export function makePerson(look, name) {
     };
     g.userData.setLook = setLook;
     g.userData.hold = hold;
-    g.userData.sit = (value) => (sitting = value);
+    g.userData.sit = (value) => {
+        sitting = value;
+        contact.visible = !value;
+    };
     g.userData.animate(0);
     return g;
 }

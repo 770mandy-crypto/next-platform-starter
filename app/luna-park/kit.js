@@ -13,12 +13,21 @@ export const C = {
     leaf: '#3f9b45', leaf2: '#2f7d3a', water: '#35c3d6', rock: '#9a8b7c', sky: '#7fd0f5'
 };
 
+// How each colour of the palette catches the light.
+const FINISHES = {
+    gold: { roughness: 0.28, metalness: 0.85 },
+    gloss: { roughness: 0.32, metalness: 0.08 },
+    matte: { roughness: 0.82, metalness: 0 }
+};
+const finishOf = (color) => (color === C.gold ? 'gold' : [C.red, C.coral, C.teal, C.deep, C.navy].includes(color) ? 'gloss' : 'matte');
+
 const cache = new Map();
 export function mat(color, glow = false) {
     const key = `${color}|${glow}`;
     if (!cache.has(key)) {
-        const m = glow ? new THREE.MeshBasicMaterial({ color }) : new THREE.MeshLambertMaterial({ color });
-        m.userData.merge = glow ? 'glow' : 'solid';
+        const finish = finishOf(color);
+        const m = glow ? new THREE.MeshBasicMaterial({ color, toneMapped: false }) : new THREE.MeshStandardMaterial({ color, ...FINISHES[finish] });
+        m.userData.merge = glow ? 'glow' : finish;
         cache.set(key, m);
     }
     return cache.get(key);
@@ -75,7 +84,7 @@ export function painted(width, height, paint) {
     return texture;
 }
 export function paintedMat(key, width, height, paint, options) {
-    if (!cache.has(key)) cache.set(key, new THREE.MeshLambertMaterial({ map: painted(width, height, paint), ...options }));
+    if (!cache.has(key)) cache.set(key, new THREE.MeshStandardMaterial({ map: painted(width, height, paint), roughness: 0.6, ...options }));
     return cache.get(key);
 }
 
@@ -167,15 +176,19 @@ export function rays(parent, r, x, y, z, count = 18) {
 // Merges the meshes that sit directly in each group. Plain colours become one
 // vertex-coloured mesh; groups that move keep moving as one piece.
 const merged = {
-    solid: new THREE.MeshLambertMaterial({ vertexColors: true }),
-    glow: new THREE.MeshBasicMaterial({ vertexColors: true })
+    gold: new THREE.MeshStandardMaterial({ vertexColors: true, ...FINISHES.gold }),
+    gloss: new THREE.MeshStandardMaterial({ vertexColors: true, ...FINISHES.gloss }),
+    matte: new THREE.MeshStandardMaterial({ vertexColors: true, ...FINISHES.matte }),
+    glow: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })
 };
-export function bake(root, shadows = true) {
-    for (const child of [...root.children]) if (child.children.length) bake(child, shadows);
+// `plain` folds every finish into one, for the many people in the park.
+export function bake(root, shadows = true, plain = false) {
+    for (const child of [...root.children]) if (child.children.length) bake(child, shadows, plain);
     const buckets = new Map();
     for (const child of root.children) {
         if (!child.isMesh || child.children.length || child.userData.keep) continue;
-        const key = child.material.userData.merge ?? child.material;
+        let key = child.material.userData.merge ?? child.material;
+        if (plain && (key === 'gold' || key === 'gloss')) key = 'matte';
         if (!buckets.has(key)) buckets.set(key, []);
         buckets.get(key).push(child);
     }
@@ -206,4 +219,54 @@ export function bake(root, shadows = true) {
         for (const g of parts) g.dispose();
     }
     return root;
+}
+
+// A painted fairground panel: gold scrollwork around a star, sun or moon.
+export function ornate(parent, width, height, base, x, y, z, emblem = '✦') {
+    const material = paintedMat(`ornate-${base}-${emblem}`, 512, 256, (ctx, w, h) => {
+        const shade = ctx.createLinearGradient(0, 0, 0, h);
+        shade.addColorStop(0, base);
+        shade.addColorStop(1, '#14213d');
+        ctx.fillStyle = shade;
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#f6c75a';
+        ctx.lineCap = 'round';
+        ctx.lineWidth = 14;
+        ctx.strokeRect(9, 9, w - 18, h - 18);
+        ctx.lineWidth = 3;
+        ctx.strokeRect(26, 26, w - 52, h - 52);
+        for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+            ctx.save();
+            ctx.translate(w / 2, h / 2);
+            ctx.scale(sx, sy);
+            ctx.lineWidth = 7;
+            ctx.beginPath();
+            ctx.moveTo(62, 8);
+            ctx.bezierCurveTo(100, 90, 190, 10, 200, 62);
+            ctx.bezierCurveTo(205, 92, 160, 92, 165, 68);
+            ctx.moveTo(120, 48);
+            ctx.bezierCurveTo(130, 92, 90, 104, 78, 82);
+            ctx.stroke();
+            ctx.restore();
+        }
+        const glow = ctx.createRadialGradient(w / 2, h / 2, 6, w / 2, h / 2, 74);
+        glow.addColorStop(0, '#fff3c0');
+        glow.addColorStop(1, 'rgba(255,200,80,0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(w / 2 - 80, h / 2 - 80, 160, 160);
+        ctx.fillStyle = '#ffd766';
+        ctx.font = '124px serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(emblem, w / 2, h / 2 + 6);
+    });
+    return add(parent, new THREE.PlaneGeometry(width, height), material, x, y, z);
+}
+
+// A repeating surface such as grass, stone or planks.
+export function surface(key, repeat, paint) {
+    const material = paintedMat(key, 256, 256, paint, { roughness: 0.9 });
+    material.map.wrapS = material.map.wrapT = THREE.RepeatWrapping;
+    material.map.repeat.set(repeat, repeat);
+    return material;
 }

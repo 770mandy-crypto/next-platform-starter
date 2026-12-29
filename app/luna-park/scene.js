@@ -1,8 +1,9 @@
 // The park: the gate, the scenery, the ten rides and the computer visitors who
 // walk around and take rides on their own.
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { BOOTHS, GATE_Z, heightAt, LOOK_IDS, PARK_HALF, QUEUE_LENGTH, queueSpot, RIDES, STALLS, TRASH_SPOTS, WALKWAYS } from 'lib/park/world';
-import { add, ball, beam, box, bulb, C, cyl, faceDisc, group, mat, paintedMat, rays, star, stripes, TAU, textSprite, torus, V, bake } from './kit';
+import { add, ball, beam, box, bulb, C, cyl, faceDisc, group, mat, paintedMat, rays, star, stripes, surface, painted, TAU, textSprite, torus, V, bake } from './kit';
 import { makePerson } from './people';
 import { builders, bush, lamp } from './rides';
 
@@ -209,16 +210,29 @@ function queueLine(scene, ride, n) {
 
 function scenery(scene) {
     const park = group(scene);
-    const lawn = add(scene, new THREE.PlaneGeometry(600, 600), mat('#86c255'));
+    const grass = surface('grass', 90, (ctx) => {
+        ctx.fillStyle = '#74ad46';
+        ctx.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 2600; i++) {
+            ctx.strokeStyle = ['#8cc457', '#649c3b', '#7fba4e', '#5a8f35'][i % 4];
+            const x = (i * 97.13) % 256;
+            const y = (i * 53.71 + i * i * 0.013) % 256;
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.lineTo(x + ((i % 5) - 2), y - 3 - (i % 4));
+            ctx.stroke();
+        }
+    });
+    const lawn = add(scene, new THREE.PlaneGeometry(600, 600), grass);
     lawn.rotation.x = -Math.PI / 2;
     lawn.receiveShadow = true;
     lawn.userData.keep = true;
     const paving = paintedMat('paving', 256, 256, (ctx) => {
-        ctx.fillStyle = '#c99a86';
+        ctx.fillStyle = '#9c7263';
         ctx.fillRect(0, 0, 256, 256);
         for (let y = 0; y < 8; y++) {
             for (let x = -1; x < 6; x++) {
-                ctx.fillStyle = ['#e9c3ac', '#e2b49d', '#efd0b8'][(x * 7 + y * 3 + 21) % 3];
+                ctx.fillStyle = ['#cf9f88', '#c08c78', '#d9b09a'][(x * 7 + y * 3 + 21) % 3];
                 ctx.fillRect(x * 48 + (y % 2) * 24, y * 32, 45, 29);
             }
         }
@@ -283,10 +297,6 @@ function scenery(scene) {
         for (let i = 0; i < 9; i++) bush(park, s * (19 + i * 0.4), 84 + i * 3.6, 1.2, i % 2 ? C.pink : C.white);
         for (const z of [90, 104]) lamp(park, s * 17, z, 6);
     }
-    for (let i = 0; i < 20; i++) {
-        const cloud = group(park, Math.sin(i * 2.7) * 150, 60 + (i % 4) * 8, Math.cos(i * 1.9) * 150);
-        for (let j = 0; j < 4; j++) ball(cloud, 4 - (j % 2), mat('#ffffff', true), j * 4 - 6, j % 2, 0, 8);
-    }
 }
 
 // --- Visitors who live their own lives -------------------------------------
@@ -338,14 +348,45 @@ export function buildPark(canvas) {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, touch ? 1.5 : 2));
     renderer.shadowMap.enabled = !touch;
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#a9dbff');
+    // A painted sky: deep blue overhead, warm and pale at the horizon.
+    const sky = painted(1024, 512, (ctx, w, h) => {
+        const fade = ctx.createLinearGradient(0, 0, 0, h / 2);
+        fade.addColorStop(0, '#3f8fe0');
+        fade.addColorStop(0.65, '#8cc8f5');
+        fade.addColorStop(1, '#e8f4ff');
+        ctx.fillStyle = fade;
+        ctx.fillRect(0, 0, w, h);
+        for (let i = 0; i < 240; i++) {
+            const cloud = i % 12;
+            const x = (cloud * 173) % w + ((i * 37) % 120) - 60;
+            const y = 90 + ((cloud * 47) % 120) + ((i * 19) % 24) - 12;
+            const r = 10 + (i % 7) * 3;
+            const puff = ctx.createRadialGradient(x, y, 0, x, y, r * 1.6);
+            puff.addColorStop(0, 'rgba(255,255,255,0.5)');
+            puff.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.fillStyle = puff;
+            ctx.fillRect(x - r * 2, y - r * 2, r * 4, r * 4);
+        }
+    });
+    sky.mapping = THREE.EquirectangularReflectionMapping;
+    scene.background = sky;
+    // Film-like colour, and soft reflections on paint and gold.
+    renderer.toneMapping = THREE.NeutralToneMapping;
+    renderer.toneMappingExposure = 0.9;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = 0.35;
+    pmrem.dispose();
     scene.fog = new THREE.Fog('#cfe9ff', 170, 380);
     const camera = new THREE.PerspectiveCamera(62, 1, 0.3, 700);
-    scene.add(new THREE.HemisphereLight('#fff6e8', '#8a9a6a', 2.1));
-    const sun = new THREE.DirectionalLight('#fff1cf', 1.5);
-    sun.position.set(50, 100, 70);
+    scene.add(new THREE.HemisphereLight('#dcebff', '#8a7a55', 0.9));
+    const sun = new THREE.DirectionalLight('#ffe6b8', 2.3);
+    sun.position.set(70, 85, 60);
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.06;
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(3072, 3072);
     Object.assign(sun.shadow.camera, { left: -100, right: 100, top: 110, bottom: -110, far: 280 });
     scene.add(sun);
 

@@ -1,7 +1,7 @@
 // The ten rides, modelled on the artwork. Each builder draws into `root` and
 // returns `seats` (anchors that move with the ride) and `update(phase, time)`.
 import * as THREE from 'three';
-import { add, ball, beam, box, bulb, C, capsule, cyl, faceDisc, group, mat, paintedMat, rays, star, stripes, TAU, torus, V } from './kit';
+import { add, ball, beam, box, bulb, C, capsule, cyl, faceDisc, group, mat, ornate, paintedMat, rays, star, stripes, TAU, torus, V } from './kit';
 
 function seatAt(parent, x, y, z, ry = 0) {
     const anchor = group(parent, x, y, z);
@@ -38,14 +38,43 @@ function fence(p, r, y = 0, color = C.navy, gap = 0.55) {
 }
 // The stone island every ride stands on, with its flower beds.
 export function island(p, r, flowers = C.pink) {
-    cyl(p, r, r + 0.35, 0.22, C.stone, 0, 0.11, 0, 48);
-    cyl(p, r - 0.7, r - 0.7, 0.04, '#e8b49c', 0, 0.23, 0, 48);
-    for (let i = 0; i < 18; i++) {
-        const a = (i / 18) * TAU;
-        if (Math.cos(a) > 0.82) continue;
-        bush(p, Math.sin(a) * (r - 1), Math.cos(a) * (r - 1), 0.8 + (i % 3) * 0.12, i % 2 ? flowers : null, 0.2);
+    cyl(p, r, r + 0.35, 0.22, C.stone, 0, 0.11, 0, 64);
+    cyl(p, r - 0.7, r - 0.7, 0.04, '#e8b49c', 0, 0.23, 0, 64);
+    const stones = Math.round(r * 4.4);
+    for (let i = 0; i < stones; i++) {
+        const a = (i / stones) * TAU;
+        const kerb = box(p, (TAU * r) / stones - 0.08, 0.42, 0.55, i % 2 ? '#d8c2a6' : '#c7ad90', Math.sin(a) * r, 0.26, Math.cos(a) * r);
+        kerb.rotation.y = a;
     }
-    for (const s of [-1, 1]) lamp(p, s * r * 0.52, r * 0.8, 3.6, 0.2);
+    for (let i = 0; i < 22; i++) {
+        const a = (i / 22) * TAU;
+        if (Math.cos(a) > 0.82) continue;
+        const x = Math.sin(a) * (r - 1.1);
+        const z = Math.cos(a) * (r - 1.1);
+        bush(p, x, z, 0.8 + (i % 3) * 0.14, [flowers, C.white, null, C.red][i % 4], 0.2);
+        if (i % 4 === 2) {
+            cyl(p, 0.14, 0.18, 0.7, C.wood, x, 0.55, z, 6);
+            for (let k = 0; k < 4; k++) add(p, new THREE.ConeGeometry(0.75 - k * 0.14, 1.3, 9), C.leaf2, x, 1.5 + k * 0.62, z);
+        }
+    }
+    const rail = Math.round(r * 2.6);
+    for (let i = 0; i <= rail; i++) {
+        const a = 0.62 + (i / rail) * (TAU - 1.24);
+        const x = Math.sin(a) * (r - 0.2);
+        const z = Math.cos(a) * (r - 0.2);
+        cyl(p, 0.06, 0.06, 0.9, C.navy, x, 0.9, z, 6);
+        ball(p, 0.1, C.gold, x, 1.4, z, 6);
+        if (i < rail) {
+            const b = 0.62 + ((i + 1) / rail) * (TAU - 1.24);
+            beam(p, V(x, 1.22, z), V(Math.sin(b) * (r - 0.2), 1.22, Math.cos(b) * (r - 0.2)), 0.04, C.navy, 4);
+        }
+    }
+    for (const s of [-1, 1]) {
+        lamp(p, s * r * 0.52, r * 0.8, 3.6, 0.2);
+        box(p, 0.9, 1.5, 0.9, C.cream, s * r * 0.58, 0.95, r * 0.82 - 0.4);
+        star(p, 0.34, s * r * 0.58, 1.05, r * 0.82 + 0.1);
+        ball(p, 0.3, C.gold, s * r * 0.58, 1.95, r * 0.82 - 0.4);
+    }
 }
 // A striped tent roof with a gold finial.
 function tent(p, r, h, y, a, b, segments = 16) {
@@ -85,6 +114,7 @@ function station(p, x, z, w, d, a = C.navy, b = C.gold, y = 0) {
         end.rotation.y = Math.PI / 2;
         end.scale.y = 0.55;
     }
+    ornate(p, w * 0.42, 1.5, a, x, y + 4.95, z + d / 2 + 0.25, '★');
     for (let i = 0; i <= 14; i++) bulb(p, x - w / 2 + (i * w) / 14, y + 4.1, z + d / 2 + 0.2, 0.15);
     star(p, 0.9, x, y + 4.25 + d * 0.3, z + d * 0.28);
 }
@@ -519,7 +549,7 @@ export const builders = {
             const panel = group(root, Math.sin(a) * 4.05, 1.7, Math.cos(a) * 4.05);
             panel.rotation.y = a;
             box(panel, 2.2, 2.4, 0.15, i % 2 ? C.red : C.navy, 0, 0, 0);
-            star(panel, 0.7, 0, -0.3, 0.2);
+            ornate(panel, 2.15, 2.35, i % 2 ? C.red : C.navy, 0, 0, 0.09, '★');
             torus(panel, 1.1, 0.14, C.gold, 0, 1.2, 0.1, 16, Math.PI);
         }
         torus(root, 4.3, 0.22, C.gold, 0, 3.7, 0, 8).rotation.x = Math.PI / 2;
@@ -580,9 +610,8 @@ export const builders = {
             const panel = group(spin, Math.sin(a) * 7.7, 1.15, Math.cos(a) * 7.7);
             panel.rotation.y = a;
             box(panel, 3.8, 1.5, 0.2, i % 2 ? C.navy : C.teal, 0, 0, 0);
+            ornate(panel, 3.7, 1.45, i % 2 ? C.navy : C.teal, 0, 0, 0.12, i % 2 ? '☾' : '✹');
             torus(panel, 1.7, 0.16, C.gold, 0, 0.6, 0.1, 16, Math.PI).scale.y = 0.45;
-            if (i % 2) faceDisc(panel, 0.55, 0, 0, 0.16, 'moon');
-            else star(panel, 0.65, 0, 0, 0.2, C.gold, 8);
             box(panel, 3.9, 0.18, 0.3, C.gold, 0, -0.75, 0);
             for (let x = -1.5; x <= 1.5; x += 0.75) bulb(panel, x, -0.95, 0.15, 0.14);
         }
@@ -645,9 +674,8 @@ export const builders = {
             const panel = group(spin, Math.sin(a) * 10.25, 7.45, Math.cos(a) * 10.25);
             panel.rotation.y = a;
             box(panel, 2.8, 0.95, 0.15, i % 2 ? C.teal : C.navy, 0, 0, 0);
+            ornate(panel, 2.75, 0.95, i % 2 ? C.teal : C.navy, 0, 0, 0.09, i % 2 ? '☀' : '✦');
             torus(panel, 1.25, 0.16, C.gold, 0, 0.45, 0.1, 16, Math.PI).scale.y = 0.55;
-            if (i % 2) ball(panel, 0.35, C.red, 0, 0, 0.1);
-            else star(panel, 0.55, 0, 0, 0.18, C.gold, 8);
             ball(panel, 0.8, i % 2 ? C.red : C.navy, 0, -0.85, -0.15).scale.set(1.7, 0.55, 0.25);
             for (let x = -1.2; x <= 1.2; x += 0.6) bulb(panel, x, -0.6, 0.2, 0.13);
         }
@@ -748,9 +776,8 @@ export const builders = {
             const arch = group(root, Math.sin(b) * 9, 8.2, Math.cos(b) * 9);
             arch.rotation.y = b;
             box(arch, 7.2, 1.2, 0.25, C.teal, 0, 0.4, 0);
+            ornate(arch, 7.1, 1.2, C.teal, 0, 0.4, 0.14, '✹');
             torus(arch, 3.2, 0.22, C.coral, 0, -0.7, 0, 24, Math.PI).scale.y = 0.4;
-            faceDisc(arch, 0.1, 0, 0.45, 0.14);
-            star(arch, 0.8, 0, 0.45, 0.25, C.gold, 8);
             for (let k = 0; k <= 10; k++) bulb(arch, Math.cos((k / 10) * Math.PI) * 3.2, -0.7 + Math.sin((k / 10) * Math.PI) * 1.28, 0.3, 0.16);
         }
         tent(root, 10.6, 3.4, 9.1, C.red, C.cream, 12);
@@ -799,6 +826,7 @@ export const builders = {
             box(bolt, 2.4, 0.55, 0.15, C.gold, s * 0.3, -0.4, 0).rotation.z = s * 0.5;
         }
         box(root, 24, 0.7, 0.5, C.coral, 0, 7.8, 9.6);
+        for (let x = -8; x <= 8; x += 4) ornate(root, 3.9, 1, C.navy, x, 0.95, 9.66, '☀');
         for (let x = -11; x <= 11; x += 1.1) bulb(root, x, 7.3, 9.7, 0.18);
         booth(root, -13, 10, 0.2);
         for (let x = -13; x <= 13; x += 2.6) if (Math.abs(x) > 4) bush(root, x, 11, 0.8, x < 0 ? C.white : C.red, 0.2);
